@@ -67,8 +67,7 @@ class Engine(ctx: Context, val p: Profile) {
     fun mouseMove(dx: Float, dy: Float) {
         moveListener?.invoke(dx, dy)
         val ads = if (M_RIGHT in held) p.adsMul else 1f
-        sx = sx * p.smooth + dx * (1 - p.smooth)
-        sy = sy * p.smooth + dy * (1 - p.smooth)
+        var mouseSpeed: Float = 1.5f, var cursorSize: Float = 1f, var cursorStyle: Int = 0, var cursorColor: Int = 0xFF1DE9A6.toInt(),
         if (!camOn) { cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true }
         cx += sx * p.sensX * ads / sw
         cy += sy * p.sensY * ads * (if (p.invertY) -1 else 1) / sh
