@@ -94,6 +94,7 @@ class OverlayService : Service() {
         root.addView(kb, FrameLayout.LayoutParams(dp(250), dp(165), Gravity.BOTTOM or Gravity.START)
             .apply { setMargins(dp(12), 0, 0, dp(12)) })
         editor = EditorView(this, p) { Store.save(this) }.apply { visibility = View.GONE }
+        editor.onExit = { setMode(0) }
         root.addView(editor, FrameLayout.LayoutParams(-1, -1))
         eng.listener = { k, d -> kb.post { if (k >= 1000) kb.setMouse(k, d) else kb.setKey(k, d) } }
         eng.moveListener = { x, y -> kb.moveDot(x, y) }
