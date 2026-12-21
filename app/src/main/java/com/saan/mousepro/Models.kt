@@ -21,6 +21,7 @@ data class Profile(
     var camX: Float = 0.72f, var camY: Float = 0.45f, var camRange: Float = 0.12f,
     var analogX: Float = 0.14f, var analogY: Float = 0.72f, var analogR: Float = 0.08f,
     var sound: Boolean = true, var soundVol: Float = 0.8f, var showOverlay: Boolean = true,
+    var mouseSpeed: Float = 1.5f, var cursorSize: Float = 1f, var cursorStyle: Int = 0, var cursorColor: Int = 0xFF1DE9A6.toInt(),
     val keys: MutableList<KeyMap> = defaultKeys()
 )
 
