@@ -3,7 +3,7 @@ package com.saan.mousepro
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
+import android.view.Choreographer
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -33,10 +33,23 @@ class Engine(ctx: Context, val p: Profile) {
     // posisi kursor bebas
     private var px = .5f; private var py = .5f; private var curId = -1
 
-    // polling rate mouse: gerakan dikumpulkan lalu dilepas sesuai Hz
+    // Mouse deltas are coalesced and consumed once per display frame.
+    // Capture callbacks are delivered on the UI thread, so these fields stay thread-confined.
     private var ax = 0f; private var ay = 0f
-    private var lastFlush = 0L; private var pending = false
-    private val flushR = Runnable { pending = false; flush() }
+    private var framePending = false
+    private var lastFlushNanos = 0L
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val minInterval = 1_000_000_000L / p.hz.coerceIn(60, 2000)
+            if (lastFlushNanos != 0L && frameTimeNanos - lastFlushNanos < minInterval) {
+                Choreographer.getInstance().postFrameCallback(this)
+                return
+            }
+            framePending = false
+            lastFlushNanos = frameTimeNanos
+            flush()
+        }
+    }
     /** Kalau mouse diam, angkat 'jari' kamera supaya tidak ada sentuhan menggantung. */
     private val idleR = Runnable {
         // saat mouse diam: kalau titik kamera sudah jauh dari tengah, geser balik ke tengah (jari diangkat & disentuh lagi)
@@ -108,23 +121,29 @@ class Engine(ctx: Context, val p: Profile) {
 
     /** Dipanggil untuk setiap event mouse (delta piksel). */
     fun mouseMove(dx: Float, dy: Float) {
+        if (dx == 0f && dy == 0f) return
         moveListener?.invoke(dx, dy)
-        ax += dx; ay += dy
-        val iv = maxOf(8L, 1000L / p.hz.coerceIn(60, 2000))
-        val now = SystemClock.uptimeMillis()
-        if (now - lastFlush >= iv) {
-            h.removeCallbacks(flushR); pending = false; flush()
-        } else if (!pending) {
-            pending = true; h.postAtTime(flushR, lastFlush + iv)
+        ax += dx
+        ay += dy
+        if (!framePending) {
+            framePending = true
+            Choreographer.getInstance().postFrameCallback(frameCallback)
         }
     }
 
     private fun flush() {
-        lastFlush = SystemClock.uptimeMillis()
-        val dx = ax; val dy = ay
-        ax = 0f; ay = 0f
+        val dx = ax
+        val dy = ay
+        ax = 0f
+        ay = 0f
         if (dx == 0f && dy == 0f) return
-        if (cursorMode) moveCursor(dx, dy) else { moveCam(dx, dy); h.removeCallbacks(idleR); h.postDelayed(idleR, 220) }
+        if (cursorMode) {
+            moveCursor(dx, dy)
+        } else {
+            moveCam(dx, dy)
+            h.removeCallbacks(idleR)
+            h.postDelayed(idleR, 220)
+        }
     }
 
     /** Jangkauan 'jari' kamera. Dibuat lebar supaya jarang perlu dikembalikan ke tengah (itu yang terasa macet). */
@@ -133,8 +152,12 @@ class Engine(ctx: Context, val p: Profile) {
 
     /** Tombol refresh ditahan: angkat 'jari' kamera. */
     fun pauseCamera() {
-        h.removeCallbacks(flushR); h.removeCallbacks(idleR)
-        pending = false; ax = 0f; ay = 0f
+        if (framePending) Choreographer.getInstance().removeFrameCallback(frameCallback)
+        framePending = false
+        lastFlushNanos = 0L
+        h.removeCallbacks(idleR)
+        ax = 0f
+        ay = 0f
         if (camOn) { t(2, 1, 0f, 0f); camOn = false }
     }
 
@@ -146,9 +169,20 @@ class Engine(ctx: Context, val p: Profile) {
         val k = p.mouseSpeed * boost
         cx += dx * p.sensX * ads * k / sw
         cy += dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
-        if (abs(cx - p.camX) > effH() || abs(cy - p.camY) > effV()) {
-            t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy)
-        } else t(1, 1, cx, cy)
+        // Keep the virtual finger down while moving. Clamp at the safe area edge;
+        // idleR recenters only after movement stops, avoiding an up/down interruption
+        // in the middle of a camera swipe.
+        val minX = (p.camX - effH()).coerceAtLeast(0.01f)
+        val maxX = (p.camX + effH()).coerceAtMost(0.99f)
+        val minY = (p.camY - effV()).coerceAtLeast(0.01f)
+        val maxY = (p.camY + effV()).coerceAtMost(0.99f)
+        val nextX = cx.coerceIn(minX, maxX)
+        val nextY = cy.coerceIn(minY, maxY)
+        if (nextX != cx || nextY != cy) {
+            cx = nextX
+            cy = nextY
+            t(1, 1, cx, cy)
+        }
     }
 
     // ---- mode kursor (untuk menu game) ----
@@ -156,6 +190,10 @@ class Engine(ctx: Context, val p: Profile) {
 
     fun setCursorMode(on: Boolean) {
         if (on == cursorMode) return
+        if (framePending) Choreographer.getInstance().removeFrameCallback(frameCallback)
+        framePending = false
+        ax = 0f
+        ay = 0f
         cursorMode = on
         if (on) {
             px = .5f; py = .5f
@@ -180,8 +218,10 @@ class Engine(ctx: Context, val p: Profile) {
 
     /** Refresh mouse: angkat 'jari' kamera & reset gerak, supaya mouse kembali seperti semula. */
     fun refreshMouse() {
-        h.removeCallbacks(flushR)
-        pending = false; ax = 0f; ay = 0f
+        if (framePending) Choreographer.getInstance().removeFrameCallback(frameCallback)
+        framePending = false
+        lastFlushNanos = 0L
+        ax = 0f; ay = 0f
         if (cursorMode) setCursorMode(false)
         // angkat lalu langsung sentuh lagi di titik tengah kamera = refresh instan
         if (camOn) t(2, 1, 0f, 0f)
@@ -190,7 +230,8 @@ class Engine(ctx: Context, val p: Profile) {
 
     fun releaseAll() {
         h.removeCallbacksAndMessages(null)
-        reps.clear(); pending = false; ax = 0f; ay = 0f
+        if (framePending) Choreographer.getInstance().removeFrameCallback(frameCallback)
+        reps.clear(); framePending = false; lastFlushNanos = 0L; ax = 0f; ay = 0f
         for (i in 0..12) t(2, i, 0f, 0f)
         if (curId > 12) t(2, curId, 0f, 0f)
         curId = -1
