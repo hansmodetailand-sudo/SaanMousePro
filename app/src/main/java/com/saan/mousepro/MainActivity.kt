@@ -490,7 +490,7 @@ class MainActivity : Activity() {
         b.addView(sliderRow(this, accent, "Volume suara", 0f, 1f, p.soundVol, { "%.2f".format(it) }, { p.soundVol = it }, ::save))
         b.addView(txt(this, "Overlay keyboard, sensitivitas, FPS, dan lainnya diatur langsung di dalam game: ketuk bola S.",
             12f, T.SUB).apply { setPadding(0, dp(10), 0, 0) })
-        b.addView(txt(this, "Tips: tombol ` (di bawah Esc) = buka/tutup menu Saan. Alt kiri = mode kursor untuk menu game.",
+        b.addView(txt(this, "Tips: bawaan tombol ` (di bawah Esc) = buka/tutup menu Saan, Alt kiri = mode kursor. Semua tombol ini bisa diganti di Keymap → CAM.",
             12f, T.SUB).apply { setPadding(0, dp(14), 0, 0) })
         root.addView(a, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(16) })

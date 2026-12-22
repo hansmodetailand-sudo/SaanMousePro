@@ -123,7 +123,7 @@ class Engine(ctx: Context, val p: Profile) {
     }
 
     private fun moveCam(dx: Float, dy: Float) {
-        val ads = if (M_RIGHT in held) p.adsMul else 1f
+        val ads = (if (M_RIGHT in held) p.adsMul else 1f) * (if (p.kSensi >= 0 && p.kSensi in held) p.sensAlt else 1f)
         if (!camOn) { cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true }
         // akselerasi: makin cepat digeser, makin jauh kameranya
         val boost = 1f + (p.accel / 10f) * min(hypot(dx, dy) / 20f, 2f)
@@ -159,6 +159,14 @@ class Engine(ctx: Context, val p: Profile) {
     private fun cursorClick(d: Boolean) {
         if (d) { if (curId < 0) { if (clickGuard?.invoke(px, py) == true) return; curId = alloc(); t(0, curId, px, py) } }
         else if (curId >= 0) { t(2, curId, 0f, 0f); used.remove(curId); curId = -1 }
+    }
+
+    /** Refresh mouse: angkat 'jari' kamera & reset gerak, supaya mouse kembali seperti semula. */
+    fun refreshMouse() {
+        h.removeCallbacks(flushR); h.removeCallbacks(idleR)
+        pending = false; ax = 0f; ay = 0f
+        if (camOn) { t(2, 1, 0f, 0f); camOn = false }
+        if (cursorMode) setCursorMode(false)
     }
 
     fun releaseAll() {

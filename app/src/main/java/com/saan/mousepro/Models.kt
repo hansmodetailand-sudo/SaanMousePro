@@ -52,7 +52,8 @@ data class Profile(
     var kbX: Float = .25f, var kbY: Float = .8f, var kbAlpha: Float = .9f,
     // aplikasi
     var userName: String = "Pemain", var games: MutableList<String> = mutableListOf(),
-    var ptrStyle: Int = 0, var mouseRot: Int = 0, var lang: Int = 0, var playMs: Long = 0L, var fpsPos: Int = 0,
+    var kCursor: Int = 57, var kMenu: Int = 68, var kSensi: Int = -1, var sensAlt: Float = .5f,
+    var ptrStyle: Int = 0, var mouseRot: Int = 0, var lang: Int = 0, var playMs: Long = 0L, var fpsPos: Int = 0, var fpsX: Float = 0f, var kRefresh: Int = -1, var ballX: Int = -1, var ballY: Int = -1,
     var active: Int = 0, var slots: MutableList<Config> = mutableListOf(),
     val keys: MutableList<KeyMap> = defaultKeys()
 )
@@ -110,7 +111,8 @@ fun Profile.ensureSlots() {
     if (kbStyle !in 0..3) kbStyle = 0
     if (kbColor !in 0..7) kbColor = 0
     if (fpsMax < fpsMin + 10) fpsMax = fpsMin + 10
-    if (ptrStyle !in 0..7) ptrStyle = 0
+    if (ptrStyle !in listOf(0, 1, 2, 7)) ptrStyle = 0
+    fpsX = fpsX.coerceIn(0f, 1f)
     if (mouseRot !in 0..3) mouseRot = 0
     if (lang !in 0..1) lang = 0
     if (fpsPos !in 0..3) fpsPos = 0

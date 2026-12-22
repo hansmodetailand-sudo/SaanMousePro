@@ -26,7 +26,7 @@ object Lang {
         "Tampil di tengah layar game" to "Shown at the center of the game screen",
         "Tampilkan angka FPS di pojok layar" to "Show the FPS number in a screen corner",
         "Angka berganti 180–220, bukan FPS sebenarnya" to "Number changes 180–220, not the real FPS",
-        "Tips: tombol ` (di bawah Esc) = buka/tutup menu Saan. Alt kiri = mode kursor untuk menu game." to "Tip: the ` key (below Esc) opens/closes the Saan menu. Left Alt = cursor mode for game menus.",
+        "Tips: bawaan tombol ` (di bawah Esc) = buka/tutup menu Saan, Alt kiri = mode kursor. Semua tombol ini bisa diganti di Keymap → CAM." to "Tip: by default the ` key (below Esc) opens/closes the Saan menu and Left Alt = cursor mode. You can change them in Keymap → CAM.",
         "Kalau gerakan mouse terbalik atau miring di Android kamu, pilih sudut yang pas." to "If mouse movement is inverted or tilted on your Android, pick the right angle.",
         "Hitam = bawaan. Warna di bawah hanya berlaku untuk bentuk panah warna, bulat, titik, dan silang." to "Black = default. The colors below only apply to the colored arrow, circle, dot and cross.", "Total" to "Total",
         "Overlay keyboard, sensitivitas, FPS, dan lainnya diatur langsung di dalam game: ketuk bola S." to
@@ -86,7 +86,7 @@ object Lang {
         "Kiri atas" to "Top left", "Kanan atas" to "Top right",
         "jadi HP dengan layar 60 Hz akan menampilkan sekitar 60." to "so a phone with a 60 Hz display shows about 60.",
         // editor
-        "TOMBOL" to "KEY", "Ubah tombol keyboard" to "Change keyboard key", "JENIS" to "TYPE", "Klik" to "Click",
+        "TOMBOL" to "KEY", "TOMBOL PINTAS" to "SHORTCUTS", "REFRESH MOUSE" to "REFRESH MOUSE", "Geser kiri ↔ kanan" to "Move left ↔ right", "SENSITIVITAS" to "SENSITIVITY", "Tekan tombol sekarang…" to "Press a key now…", "Ubah tombol keyboard" to "Change keyboard key", "JENIS" to "TYPE", "Klik" to "Click",
         "Tahan" to "Hold", "Repetitif" to "Repeat", "Double klik" to "Double click", "Makro" to "Macro",
         "Jeda ulang" to "Repeat delay", "Hapus tombol ini" to "Delete this key", "Hapus" to "Delete",
         "Tutup" to "Close", "KAMERA / LIHAT" to "CAMERA / LOOK", "JOYSTICK WASD" to "WASD JOYSTICK",

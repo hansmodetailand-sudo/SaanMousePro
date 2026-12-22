@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.*
 import android.view.WindowManager.LayoutParams as WL
@@ -48,6 +49,9 @@ class OverlayService : Service(), Host {
     private lateinit var kb: KbMouseView
     private lateinit var cross: CrosshairView
     private lateinit var cursor: CursorView
+    private lateinit var uiCursor: CursorView
+    private var vx = 0f; private var vy = 0f
+    private var vDown = false; private var vDownTime = 0L; private var vLast = 0
     private lateinit var fpsV: FpsView
     private lateinit var uiLayer: FrameLayout
     private lateinit var scrim: View
@@ -82,7 +86,7 @@ class OverlayService : Service(), Host {
     override fun applyScreen() { updateScreen() }
 
     override fun refreshViews() {
-        cross.invalidate(); cursor.invalidate()
+        cross.invalidate(); cursor.invalidate(); if (::uiCursor.isInitialized) uiCursor.invalidate()
         fpsV.configure(p.fpsOn, p.fpsFake)
         placeFps()
         layoutKb()
@@ -94,13 +98,9 @@ class OverlayService : Service(), Host {
         if (!::fpsV.isInitialized) return
         val lp = fpsV.layoutParams as FrameLayout.LayoutParams
         val m = dp(2)
-        lp.gravity = when (p.fpsPos) {
-            1 -> Gravity.BOTTOM or Gravity.END
-            2 -> Gravity.TOP or Gravity.START
-            3 -> Gravity.TOP or Gravity.END
-            else -> Gravity.BOTTOM or Gravity.START
-        }
-        lp.setMargins(m, m, m, m)
+        lp.gravity = Gravity.BOTTOM or Gravity.START
+        val free = (eng.sw - dp(60) - 2 * m).coerceAtLeast(0)
+        lp.setMargins(m + (p.fpsX * free).toInt(), m, m, m)
         fpsV.layoutParams = lp
     }
 
@@ -188,7 +188,7 @@ class OverlayService : Service(), Host {
 
         override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
             if (opening) return true
-            if (k == KeyEvent.KEYCODE_GRAVE && !(mode == 2 && editor?.isListening() == true)) {
+            if (k == p.kMenu && !(mode == 2 && editor?.isListening() == true)) {
                 if (mode == 1) openUi() else if (mode == 2) setMode(1)
                 return true
             }
@@ -197,25 +197,27 @@ class OverlayService : Service(), Host {
                 editor?.onKey(k); return true
             }
             if (mode == 1 && e.repeatCount == 0) {
-                if (k == KeyEvent.KEYCODE_ALT_LEFT) { eng.toggleCursor(); return true }
+                if (p.kRefresh >= 0 && k == p.kRefresh) { refreshMouse(); return true }
+                if (k == p.kCursor) { eng.toggleCursor(); return true }
                 eng.key(k, true)
             }
             return true
         }
 
         override fun onKeyUp(k: Int, e: KeyEvent): Boolean {
-            if (mode == 1 && k != KeyEvent.KEYCODE_ALT_LEFT) eng.key(k, false)
+            if (mode == 1 && k != p.kCursor) eng.key(k, false)
             return true
         }
 
         override fun onWindowFocusChanged(hasFocus: Boolean) {
             super.onWindowFocusChanged(hasFocus)
-            if (hasFocus && mode == 1) postDelayed({ if (mode == 1) requestPointerCapture() }, 150)
+            if (hasFocus && mode != 0) postDelayed({ if (mode != 0) requestPointerCapture() }, 150)
         }
 
         override fun onCapturedPointerEvent(e: MotionEvent): Boolean {
-            if (mode != 1) return false
+            if (mode == 0) return false
             if (opening) return true
+            if (mode == 2) { menuPointer(e); return true }
             if (e.actionMasked == MotionEvent.ACTION_SCROLL) {
                 val c = if (e.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0) M_WUP else M_WDN
                 eng.key(c, true); eng.key(c, false)
@@ -282,6 +284,8 @@ class OverlayService : Service(), Host {
         setupScrimTouch()
         uiLayer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         root.addView(uiLayer, FrameLayout.LayoutParams(-1, -1))
+        uiCursor = CursorView(this, p); uiCursor.visibility = View.GONE
+        root.addView(uiCursor, FrameLayout.LayoutParams(-1, -1))
 
         eng.listener = { k, d -> kb.post { if (k >= 1000) kb.setMouse(k, d) else kb.setKey(k, d) } }
         eng.moveListener = { x, y -> kb.moveDot(x, y) }
@@ -341,6 +345,7 @@ class OverlayService : Service(), Host {
         }
         fp = WL(dp(46), dp(46), WL.TYPE_APPLICATION_OVERLAY, WL.FLAG_NOT_FOCUSABLE or WL.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = dp(10); y = dp(70) }
+        if (p.ballX >= 0) { fp.x = p.ballX; fp.y = p.ballY }
         wm.addView(ball, fp)
         styleBall()
 
@@ -360,6 +365,7 @@ class OverlayService : Service(), Host {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     ball.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                    if (moved) { p.ballX = fp.x; p.ballY = fp.y; save() }
                     if (e.action == MotionEvent.ACTION_UP && !moved) { crumb("bola diketuk"); ui.post { openUi() } }
                 }
             }
@@ -395,6 +401,57 @@ class OverlayService : Service(), Host {
         try { wm.updateViewLayout(orient, op) } catch (_: Exception) {}
     }
 
+    private fun refreshMouse() {
+        eng.refreshMouse()
+        try { root.releasePointerCapture() } catch (_: Throwable) {}
+        root.postDelayed({ if (mode == 1) root.requestPointerCapture() }, 80)
+    }
+
+    /** Mouse di dalam menu Saan: kursor Saan digerakkan sendiri, klik diteruskan sebagai sentuhan ke menu. */
+    private fun menuPointer(e: MotionEvent) {
+        val ed = editor
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (ed != null && ed.isListening()) { ed.onKey(if (v > 0) M_WUP else M_WDN); return }
+            val pp = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
+            val pc = arrayOf(MotionEvent.PointerCoords().apply { x = vx; y = vy; setAxisValue(MotionEvent.AXIS_VSCROLL, v) })
+            val now = SystemClock.uptimeMillis()
+            val ev = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, pp, pc, 0, 0, 1f, 1f, 0, 0,
+                InputDevice.SOURCE_MOUSE, 0)
+            try { uiLayer.dispatchGenericMotionEvent(ev) } catch (_: Throwable) {} finally { ev.recycle() }
+            return
+        }
+        var dx = e.x; var dy = e.y
+        for (i in 0 until e.historySize) { dx += e.getHistoricalX(i); dy += e.getHistoricalY(i) }
+        val (rx, ry) = when (p.mouseRot) { 1 -> -dy to dx; 2 -> -dx to -dy; 3 -> dy to -dx; else -> dx to dy }
+        val k = p.mouseSpeed.coerceAtLeast(.3f)
+        vx = (vx + rx * k).coerceIn(0f, root.width.toFloat().coerceAtLeast(1f))
+        vy = (vy + ry * k).coerceIn(0f, root.height.toFloat().coerceAtLeast(1f))
+        uiCursor.set(vx / root.width.coerceAtLeast(1), vy / root.height.coerceAtLeast(1), true)
+
+        val b = e.buttonState
+        val primary = b and MotionEvent.BUTTON_PRIMARY != 0
+        val wasPrimary = vLast and MotionEvent.BUTTON_PRIMARY != 0
+        // saat editor menunggu tombol: klik mouse dipakai sebagai tombol
+        if (ed != null && ed.isListening()) {
+            if (primary && !wasPrimary) ed.onKey(M_LEFT)
+            else if (b and MotionEvent.BUTTON_SECONDARY != 0 && vLast and MotionEvent.BUTTON_SECONDARY == 0) ed.onKey(M_RIGHT)
+            else if (b and MotionEvent.BUTTON_TERTIARY != 0 && vLast and MotionEvent.BUTTON_TERTIARY == 0) ed.onKey(M_MID)
+            vLast = b; return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (primary && !wasPrimary) { vDown = true; vDownTime = now; sendTouch(MotionEvent.ACTION_DOWN, now) }
+        else if (primary && vDown) sendTouch(MotionEvent.ACTION_MOVE, now)
+        else if (!primary && wasPrimary && vDown) { vDown = false; sendTouch(MotionEvent.ACTION_UP, now) }
+        vLast = b
+    }
+
+    private fun sendTouch(action: Int, now: Long) {
+        val ev = MotionEvent.obtain(vDownTime, now, action, vx, vy, 0)
+        ev.source = InputDevice.SOURCE_TOUCHSCREEN
+        try { uiLayer.dispatchTouchEvent(ev) } catch (_: Throwable) {} finally { ev.recycle() }
+    }
+
     /** Klik kiri mouse di mode kursor tepat di bola S = buka menu. */
     private fun clickOnBall(nx: Float, ny: Float): Boolean {
         if (mode != 1 || !::ball.isInitialized) return false
@@ -412,18 +469,24 @@ class OverlayService : Service(), Host {
         val old = mode
         mode = m
         // lepas semua sentuhan & tangkapan mouse SEBELUM jendela berubah, supaya game tidak menggantung
-        if (m != 1) {
-            try { root.releasePointerCapture() } catch (_: Throwable) {}
-            if (old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
-        }
+        if (m == 0) try { root.releasePointerCapture() } catch (_: Throwable) {}
+        if (m != 1 && old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
+        if (m == 2) {
+            // kursor Saan tetap dipakai di menu (mulai dari posisi bola S)
+            vx = (fp.x + fp.width / 2f).coerceIn(0f, eng.sw.toFloat()); vy = (fp.y + fp.height / 2f).coerceIn(0f, eng.sh.toFloat())
+            vDown = false; vLast = 0
+            uiCursor.set(vx / eng.sw, vy / eng.sh, true)
+            uiCursor.visibility = View.VISIBLE
+        } else if (::uiCursor.isInitialized) { uiCursor.visibility = View.GONE }
         applyFlags()
         applyOrientation()
         uiLayer.visibility = if (m == 2) View.VISIBLE else View.GONE
         if (m != 2) clearUi()
         ball.visibility = if (m == 2) View.GONE else View.VISIBLE
-        if (m == 1) {
+        if (m != 2) try { wm.updateViewLayout(ball, fp) } catch (_: Exception) {}
+        if (m != 0) {
             root.requestFocus()
-            root.postDelayed({ if (mode == 1) root.requestPointerCapture() }, 250)
+            root.postDelayed({ if (mode != 0) root.requestPointerCapture() }, 250)
         }
         refreshViews()
     }
@@ -442,7 +505,6 @@ class OverlayService : Service(), Host {
         opening = true
         crumb("openUi: mulai")
         // 1) lepas semua sentuhan buatan & tangkapan mouse dulu
-        try { root.releasePointerCapture() } catch (_: Throwable) {}
         try { eng.releaseAll() } catch (_: Throwable) {}
         crumb("openUi: sentuhan dilepas")
         // 2) beri waktu sebentar supaya game menerima 'angkat jari', baru ganti jendela

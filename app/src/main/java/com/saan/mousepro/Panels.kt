@@ -270,42 +270,25 @@ object Panels {
             { "%.1f×".format(it) }, { p.pointerSize = it; pv.invalidate(); h.refreshViews() }, { h.save() }))
 
         body.addView(section(c, "BENTUK MOUSE", a))
-        val styleHolder = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        val styleHolder = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
         fun styles() {
             styleHolder.removeAllViews()
-            for (r in 0..1) {
-                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-                for (k in 0..3) {
-                    val i = r * 4 + k
-                    row.addView(PointerCell(c, p, i, i == p.ptrStyle, a) {
-                        if (i == 7 && Assets.pointer(c, p) == null) { h.pickPointerImage(); return@PointerCell }
-                        p.ptrStyle = i; h.save(); h.refreshViews(); pv.invalidate(); styles()
-                    }, LinearLayout.LayoutParams(0, c.dp(58), 1f).apply {
-                        if (k > 0) leftMargin = c.dp(6); if (r > 0) topMargin = c.dp(6)
-                    })
-                }
-                styleHolder.addView(row)
+            val ids = listOf(0, 1, 2, 7)
+            ids.forEachIndexed { k, i ->
+                styleHolder.addView(PointerCell(c, p, i, i == p.ptrStyle, a) {
+                    if (i == 7 && Assets.pointer(c, p) == null) { h.pickPointerImage(); return@PointerCell }
+                    p.ptrStyle = i; h.save(); h.refreshViews(); pv.invalidate(); styles()
+                }, LinearLayout.LayoutParams(0, c.dp(58), 1f).apply { if (k > 0) leftMargin = c.dp(6) })
             }
         }
         styles()
         body.addView(styleHolder)
-        body.addView(txt(c, "Hitam = bawaan. Warna di bawah hanya berlaku untuk bentuk panah warna, bulat, titik, dan silang.",
+        body.addView(txt(c, "Hitam = bawaan. Kotak terakhir = gambar PNG milikmu sendiri.",
             11f, T.SUB).apply { setPadding(0, c.dp(6), 0, 0) })
         body.addView(actionButton(c, "Impor gambar PNG sendiri…", a, false) { h.pickPointerImage() },
             LinearLayout.LayoutParams(-1, c.dp(40)).apply { topMargin = c.dp(8) })
         pv = PreviewView(c, p, false)
         body.addView(pv, LinearLayout.LayoutParams(-1, c.dp(84)).apply { topMargin = c.dp(8) })
-
-        body.addView(section(c, "WARNA POINTER", a))
-        val colorHolder = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-        fun colors() {
-            colorHolder.removeAllViews()
-            swatches(c, colorHolder, Palette.ptr.toList(), Palette.ptrNames, p.pointerColor, a) { i ->
-                p.pointerColor = i; h.save(); h.refreshViews(); pv.invalidate(); colors()
-            }
-        }
-        colors()
-        body.addView(colorHolder)
 
         body.addView(section(c, "HZ MOUSE (POLLING RATE)", a))
         val hzs = listOf(125, 250, 500, 1000)
@@ -498,9 +481,8 @@ object Panels {
             p.fpsFake = it; h.save(); h.refreshViews()
         })
         body.addView(section(c, "POSISI", a))
-        body.addView(chipRow(c, a, listOf("Kiri bawah", "Kanan bawah", "Kiri atas", "Kanan atas"), p.fpsPos) { i ->
-            p.fpsPos = i; h.save(); h.refreshViews(); h.reopenPanel()
-        })
+        body.addView(sliderRow(c, a, "Geser kiri ↔ kanan", 0f, 1f, p.fpsX, { "${(it * 100).toInt()}%" },
+            { p.fpsX = it; h.refreshViews() }, { h.save() }))
         body.addView(section(c, "ATUR FPS PALSU", a))
         body.addView(sliderRow(c, a, "FPS tertinggi", 60f, 500f, p.fpsMax.toFloat(), { "${it.toInt()}" }, {
             p.fpsMax = it.toInt(); if (p.fpsMin > p.fpsMax - 10) p.fpsMin = p.fpsMax - 10

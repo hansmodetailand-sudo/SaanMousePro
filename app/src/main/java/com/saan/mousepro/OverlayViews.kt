@@ -146,7 +146,7 @@ class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) 
         paint.color = accent.withAlpha(a)
         c.drawRoundRect(cx() - rcc * .3f, cy() + rcc * .36f, cx() + rcc * .3f, cy() + rcc * .36f + 3f * d, 2f * d, 2f * d, paint)
         paint.color = T.TEXT.withAlpha(a); paint.textSize = rcc * .2f; paint.letterSpacing = .16f
-        c.drawText("SIAGA", cx(), cy() + rcc * .72f, paint)
+        c.drawText("Saanmp", cx(), cy() + rcc * .72f, paint)
         paint.letterSpacing = 0f
 
         // tombol keluar di bawah lingkaran
@@ -232,11 +232,11 @@ class FpsView(c: Context, private val p: Profile) : TextView(c), Choreographer.F
     private var nextFake = 0L
 
     init {
-        text = "FPS  --"; setTextColor(0xFFE2E2E2.toInt()); textSize = 13f
+        text = "FPS  --"; setTextColor(0xFFE2E2E2.toInt()); textSize = 9f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        letterSpacing = .3f
-        background = GradientDrawable().apply { setColor(0xFF000000.toInt()); cornerRadius = c.dpf(3f) }
-        setPadding(c.dp(12), c.dp(6), c.dp(14), c.dp(6))
+        letterSpacing = .12f
+        background = GradientDrawable().apply { setColor(0xFF000000.toInt()); cornerRadius = c.dpf(2f) }
+        setPadding(c.dp(6), c.dp(2), c.dp(7), c.dp(2))
         visibility = GONE
     }
 

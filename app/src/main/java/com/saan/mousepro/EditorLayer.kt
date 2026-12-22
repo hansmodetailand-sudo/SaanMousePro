@@ -182,20 +182,26 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private fun closePopup() {
         val s = sel
         if (s is KeyMap && s.key == -1) p.keys.remove(s)
-        sel = null; listening = false
+        sel = null; listening = false; lt = 0
         showPopup(); updateHint(); canvas.invalidate()
     }
 
     private fun select(o: Any?) {
         val old = sel
         if (old is KeyMap && old.key == -1 && old !== o) p.keys.remove(old)
-        sel = o; listening = false
+        sel = o; listening = false; lt = 0
         showPopup(); updateHint(); canvas.invalidate()
     }
 
     fun onKey(k: Int) {
         val s = sel
-        if (listening && s is KeyMap) {
+        if (listening && lt != 0) {
+            if (lt == 3) p.kSensi = k
+            else if (k >= 1000) { h.toast("Tombol ini hanya bisa keyboard"); return }
+            else when (lt) { 1 -> p.kCursor = k; 2 -> p.kMenu = k; else -> p.kRefresh = k }
+            listening = false; lt = 0
+            h.save(); showPopup(); updateHint()
+        } else if (listening && s is KeyMap) {
             checkpoint(); s.key = k; listening = false
             h.save(); showPopup(); updateHint(); canvas.invalidate()
         }
@@ -203,6 +209,9 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
 
     private var swallowUp = false
     fun isListening() = listening
+    /** 0 = tombol keymap yang dipilih, 1 = tombol mode kursor, 2 = tombol menu Saan, 3 = tombol sensi cepat/lambat */
+    private var lt = 0
+    private fun listeningAny() = listening && (lt != 0 || sel is KeyMap)
 
     /** Saat menunggu tombol: klik mouse (kiri/kanan/tengah) ikut dipakai sebagai tombol. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
@@ -212,7 +221,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swallowUp = false
                 return true
             }
-            if (listening && sel is KeyMap && e.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (listeningAny() && e.actionMasked == MotionEvent.ACTION_DOWN) {
                 val b = e.buttonState
                 val code = when {
                     b and MotionEvent.BUTTON_SECONDARY != 0 -> M_RIGHT
@@ -228,7 +237,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     }
 
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
-        if (listening && sel is KeyMap && e.actionMasked == MotionEvent.ACTION_SCROLL) {
+        if (listeningAny() && e.actionMasked == MotionEvent.ACTION_SCROLL) {
             onKey(if (e.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0) M_WUP else M_WDN)
             return true
         }
@@ -271,15 +280,38 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             is KeyMap -> keyPopup(s)
             "WASD" -> popup.addView(slider("Radius joystick", .04f, .2f, p.analogR, { "%.2f".format(it) }) { p.analogR = it })
             else -> {
+                popup.addView(section(context, "REFRESH MOUSE", a))
+                if (listening && lt == 4) popup.addView(txt(context, "Tekan tombol sekarang…", 12f, Color.WHITE, true).apply {
+                    background = rounded(a.withAlpha(60), dpf(10f), a, dp(1)); setPadding(dp(10), dp(8), dp(10), dp(8))
+                }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                keyBtn("Tombol refresh mouse", p.kRefresh, 4)
+                popup.addView(txt(context, "Tekan tombol ini di game: mouse dimunculkan lalu langsung dikembalikan seperti semula.", 11f, T.SUB)
+                    .apply { setPadding(0, dp(4), 0, dp(4)) })
+                popup.addView(section(context, "SENSITIVITAS", a))
                 popup.addView(slider("Sensi X", .2f, 3f, p.sensX, { "%.2f".format(it) }) { p.sensX = it })
                 popup.addView(slider("Sensi Y", .2f, 3f, p.sensY, { "%.2f".format(it) }) { p.sensY = it })
                 popup.addView(slider("Akselerasi", 0f, 10f, p.accel, { "%.1f".format(it) }) { p.accel = it })
                 popup.addView(slider("Jangkauan kamera", .05f, .3f, p.camRange, { "%.2f".format(it) }) { p.camRange = it })
+                popup.addView(section(context, "TOMBOL PINTAS", a))
+                if (listening && lt != 0) popup.addView(txt(context, "Tekan tombol sekarang…", 12f, Color.WHITE, true).apply {
+                    background = rounded(a.withAlpha(60), dpf(10f), a, dp(1)); setPadding(dp(10), dp(8), dp(10), dp(8))
+                }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                keyBtn("Mode kursor", p.kCursor, 1)
+                keyBtn("Buka/tutup menu Saan", p.kMenu, 2)
+                keyBtn("Sensi cepat/lambat (tahan)", p.kSensi, 3)
+                popup.addView(slider("Pengali sensi saat ditahan", .1f, 3f, p.sensAlt, { "%.2f×".format(it) }) { p.sensAlt = it })
             }
         }
         popupScroll.visibility = VISIBLE
         popupScroll.alpha = 0f; popupScroll.scaleX = .94f; popupScroll.scaleY = .94f
         popupScroll.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+    }
+
+    private fun keyBtn(name: String, v: Int, target: Int) {
+        val on = listening && lt == target
+        popup.addView(actionButton(context, if (on) "Menunggu tombol…" else "$name  [${if (v < 0) "-" else label(v)}]", a, !on) {
+            listening = true; lt = target; showPopup(); updateHint()
+        }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
     }
 
     private fun keyPopup(k: KeyMap) {
@@ -296,7 +328,16 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         }, LinearLayout.LayoutParams(-1, dp(40)))
         if (k.type == "MACRO") {
             popup.addView(section(c, "MAKRO", a))
-            popup.addView(txt(c, "${k.macro.size} langkah tersimpan", 12f, T.SUB))
+            val tot = k.macro.sumOf { it.delay + it.hold }
+            popup.addView(txt(c, "${k.macro.size} langkah • total $tot ms", 12f, T.SUB))
+            k.macro.forEachIndexed { i, st ->
+                popup.addView(slider("Langkah ${i + 1} (ms)", 40f, 3000f, (st.delay + st.hold).toFloat(),
+                    { "${it.toInt()} ms" }) { v ->
+                    val cur = k.macro[i]; val total = v.toLong()
+                    val hold = minOf(cur.hold, total)
+                    k.macro[i] = cur.copy(hold = hold, delay = total - hold)
+                })
+            }
             popup.addView(actionButton(c, "Rekam langkah baru", a, true) {
                 checkpoint(); k.macro.clear(); rec = k; lastTap = 0L
                 showPopup(); updateHint(); canvas.invalidate()
