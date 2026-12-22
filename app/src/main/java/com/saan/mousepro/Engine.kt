@@ -105,7 +105,7 @@ class Engine(ctx: Context, val p: Profile) {
     fun mouseMove(dx: Float, dy: Float) {
         moveListener?.invoke(dx, dy)
         ax += dx; ay += dy
-        val iv = 1000L / p.hz.coerceIn(60, 2000)
+        val iv = maxOf(8L, 1000L / p.hz.coerceIn(60, 2000))
         val now = SystemClock.uptimeMillis()
         if (now - lastFlush >= iv) {
             h.removeCallbacks(flushR); pending = false; flush()
@@ -119,7 +119,7 @@ class Engine(ctx: Context, val p: Profile) {
         val dx = ax; val dy = ay
         ax = 0f; ay = 0f
         if (dx == 0f && dy == 0f) return
-        if (cursorMode) moveCursor(dx, dy) else { moveCam(dx, dy); h.removeCallbacks(idleR); h.postDelayed(idleR, 150) }
+        if (cursorMode) moveCursor(dx, dy) else moveCam(dx, dy)
     }
 
     private fun moveCam(dx: Float, dy: Float) {
@@ -163,10 +163,12 @@ class Engine(ctx: Context, val p: Profile) {
 
     /** Refresh mouse: angkat 'jari' kamera & reset gerak, supaya mouse kembali seperti semula. */
     fun refreshMouse() {
-        h.removeCallbacks(flushR); h.removeCallbacks(idleR)
+        h.removeCallbacks(flushR)
         pending = false; ax = 0f; ay = 0f
-        if (camOn) { t(2, 1, 0f, 0f); camOn = false }
         if (cursorMode) setCursorMode(false)
+        // angkat lalu langsung sentuh lagi di titik tengah kamera = refresh instan
+        if (camOn) t(2, 1, 0f, 0f)
+        cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true
     }
 
     fun releaseAll() {

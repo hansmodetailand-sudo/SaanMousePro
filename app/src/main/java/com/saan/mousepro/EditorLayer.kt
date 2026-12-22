@@ -291,7 +291,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 popup.addView(slider("Sensi X", .2f, 3f, p.sensX, { "%.2f".format(it) }) { p.sensX = it })
                 popup.addView(slider("Sensi Y", .2f, 3f, p.sensY, { "%.2f".format(it) }) { p.sensY = it })
                 popup.addView(slider("Akselerasi", 0f, 10f, p.accel, { "%.1f".format(it) }) { p.accel = it })
-                popup.addView(slider("Jangkauan kamera", .05f, .3f, p.camRange, { "%.2f".format(it) }) { p.camRange = it })
+                popup.addView(slider("Jangkauan kamera", .05f, .4f, p.camRange, { "%.2f".format(it) }) { p.camRange = it })
                 popup.addView(section(context, "TOMBOL PINTAS", a))
                 if (listening && lt != 0) popup.addView(txt(context, "Tekan tombol sekarang…", 12f, Color.WHITE, true).apply {
                     background = rounded(a.withAlpha(60), dpf(10f), a, dp(1)); setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -331,7 +331,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             val tot = k.macro.sumOf { it.delay + it.hold }
             popup.addView(txt(c, "${k.macro.size} langkah • total $tot ms", 12f, T.SUB))
             k.macro.forEachIndexed { i, st ->
-                popup.addView(slider("Langkah ${i + 1} (ms)", 40f, 3000f, (st.delay + st.hold).toFloat(),
+                popup.addView(slider("Langkah ${i + 1} (ms)", 1f, 500f, (st.delay + st.hold).toFloat(),
                     { "${it.toInt()} ms" }) { v ->
                     val cur = k.macro[i]; val total = v.toLong()
                     val hold = minOf(cur.hold, total)

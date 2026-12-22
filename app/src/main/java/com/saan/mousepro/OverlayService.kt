@@ -345,7 +345,6 @@ class OverlayService : Service(), Host {
         }
         fp = WL(dp(46), dp(46), WL.TYPE_APPLICATION_OVERLAY, WL.FLAG_NOT_FOCUSABLE or WL.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = dp(10); y = dp(70) }
-        if (p.ballX >= 0) { fp.x = p.ballX; fp.y = p.ballY }
         wm.addView(ball, fp)
         styleBall()
 
@@ -365,7 +364,19 @@ class OverlayService : Service(), Host {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     ball.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
-                    if (moved) { p.ballX = fp.x; p.ballY = fp.y; save() }
+                    if (moved) {
+                        // bola tidak bisa dipindah permanen: kembali ke tempat semula
+                        val fx = fp.x; val fy = fp.y; val hx = dp(10); val hy = dp(70)
+                        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                            duration = 180
+                            addUpdateListener {
+                                val t = it.animatedValue as Float
+                                fp.x = (fx + (hx - fx) * t).toInt(); fp.y = (fy + (hy - fy) * t).toInt()
+                                try { wm.updateViewLayout(ball, fp) } catch (_: Exception) {}
+                            }
+                            start()
+                        }
+                    }
                     if (e.action == MotionEvent.ACTION_UP && !moved) { crumb("bola diketuk"); ui.post { openUi() } }
                 }
             }
@@ -403,8 +414,7 @@ class OverlayService : Service(), Host {
 
     private fun refreshMouse() {
         eng.refreshMouse()
-        try { root.releasePointerCapture() } catch (_: Throwable) {}
-        root.postDelayed({ if (mode == 1) root.requestPointerCapture() }, 80)
+        try { root.requestPointerCapture() } catch (_: Throwable) {}
     }
 
     /** Mouse di dalam menu Saan: kursor Saan digerakkan sendiri, klik diteruskan sebagai sentuhan ke menu. */
