@@ -228,7 +228,12 @@ object Assets {
     fun builtin(c: Context, i: Int): Bitmap? {
         if (i !in 0..2) return null
         built[i]?.let { return it }
-        built[i] = try { c.applicationContext.assets.open(files[i]).use { BitmapFactory.decodeStream(it) } } catch (e: Throwable) { null }
+        val app = c.applicationContext
+        built[i] = try {
+            val id = app.resources.getIdentifier(files[i].removeSuffix(".png"), "drawable", app.packageName)
+            if (id != 0) BitmapFactory.decodeResource(app.resources, id, BitmapFactory.Options().apply { inScaled = false })
+            else app.assets.open(files[i]).use { BitmapFactory.decodeStream(it) }
+        } catch (e: Throwable) { null }
         return built[i]
     }
 
