@@ -12,6 +12,10 @@ class UserService : IUserService.Stub() {
     private var w = 2400; private var h = 1080
     private val pts = TreeMap<Int, FloatArray>()
     private var downTime = 0L
+    // Reuse MotionEvent support arrays while pointer count stays the same.
+    // Pointer IDs/coordinates are refreshed on every send because IDs can change.
+    private var cachedProps = emptyArray<MotionEvent.PointerProperties>()
+    private var cachedCoords = emptyArray<MotionEvent.PointerCoords>()
     private val im: Any
     private val inj: java.lang.reflect.Method
     private val three: Boolean
@@ -70,10 +74,29 @@ class UserService : IUserService.Stub() {
     private fun idx(id: Int) = pts.keys.indexOf(id)
 
     private fun send(action: Int) {
-        val ks = pts.keys.toList()
-        val props = Array(ks.size) { MotionEvent.PointerProperties().apply { id = ks[it]; toolType = MotionEvent.TOOL_TYPE_FINGER } }
-        val co = Array(ks.size) { MotionEvent.PointerCoords().apply { x = pts[ks[it]]!![0]; y = pts[ks[it]]!![1]; pressure = 1f; size = 1f } }
-        val e = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, ks.size, props, co,
+        val count = pts.size
+        if (count == 0) return
+        if (cachedProps.size != count) {
+            cachedProps = Array(count) { MotionEvent.PointerProperties() }
+            cachedCoords = Array(count) { MotionEvent.PointerCoords() }
+        }
+
+        var index = 0
+        for ((pointerId, point) in pts) {
+            val prop = cachedProps[index]
+            prop.id = pointerId
+            prop.toolType = MotionEvent.TOOL_TYPE_FINGER
+
+            val coord = cachedCoords[index]
+            coord.x = point[0]
+            coord.y = point[1]
+            coord.pressure = 1f
+            coord.size = 1f
+            index++
+        }
+
+        val now = SystemClock.uptimeMillis()
+        val e = MotionEvent.obtain(downTime, now, action, count, cachedProps, cachedCoords,
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         try { if (three) inj.invoke(im, e, 0, -1) else inj.invoke(im, e, 0) } finally { e.recycle() }
     }
