@@ -204,7 +204,7 @@ class OverlayService : Service(), Host {
                 editor?.onKey(k); return true
             }
             if (mode == 1 && e.repeatCount == 0) {
-                if (p.kRefresh >= 0 && k == p.kRefresh) { refreshMouse(); return true }
+                if (p.kRefresh >= 0 && k == p.kRefresh) { refreshDown(); return true }
                 if (k == p.kCursor) { eng.toggleCursor(); return true }
                 eng.key(k, true)
             }
@@ -212,6 +212,7 @@ class OverlayService : Service(), Host {
         }
 
         override fun onKeyUp(k: Int, e: KeyEvent): Boolean {
+            if (mode == 1 && p.kRefresh >= 0 && k == p.kRefresh) { refreshUp(); return true }
             if (mode == 1 && k != p.kCursor) eng.key(k, false)
             return true
         }
@@ -426,6 +427,22 @@ class OverlayService : Service(), Host {
         op.screenOrientation = if (mode == 0) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
         try { wm.updateViewLayout(orient, op) } catch (_: Exception) {}
+    }
+
+    /** Tahan tombol refresh: kursor mouse muncul (tangkapan dilepas) dan kamera berhenti. */
+    private fun refreshDown() {
+        eng.pauseCamera()
+        releasing = true
+        try { root.releasePointerCapture() } catch (_: Throwable) {}
+    }
+
+    /** Lepas tombol refresh: kembali ke mode kamera dari tengah. */
+    private fun refreshUp() {
+        eng.refreshMouse()
+        ui.postDelayed({
+            releasing = false
+            if (mode != 0) { try { root.requestPointerCapture() } catch (_: Throwable) {} }
+        }, 30)
     }
 
     private fun refreshMouse() {

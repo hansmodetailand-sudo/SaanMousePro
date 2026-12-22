@@ -40,8 +40,7 @@ class Engine(ctx: Context, val p: Profile) {
     /** Kalau mouse diam, angkat 'jari' kamera supaya tidak ada sentuhan menggantung. */
     private val idleR = Runnable {
         // saat mouse diam: kalau titik kamera sudah jauh dari tengah, geser balik ke tengah (jari diangkat & disentuh lagi)
-        if (camOn && !cursorMode &&
-            (abs(cx - p.camX) > p.camRange * .3f || abs(cy - p.camY) > p.camRange * sw / sh * .3f)) {
+        if (camOn && !cursorMode && (abs(cx - p.camX) > effH() * .5f || abs(cy - p.camY) > effV() * .5f)) {
             t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy)
         }
     }
@@ -128,6 +127,17 @@ class Engine(ctx: Context, val p: Profile) {
         if (cursorMode) moveCursor(dx, dy) else { moveCam(dx, dy); h.removeCallbacks(idleR); h.postDelayed(idleR, 220) }
     }
 
+    /** Jangkauan 'jari' kamera. Dibuat lebar supaya jarang perlu dikembalikan ke tengah (itu yang terasa macet). */
+    private fun effH() = minOf(p.camRange * 1.8f, p.camX - .45f, .97f - p.camX).coerceAtLeast(.05f)
+    private fun effV() = minOf(effH() * sw / sh, p.camY - .06f, .94f - p.camY).coerceAtLeast(.05f)
+
+    /** Tombol refresh ditahan: angkat 'jari' kamera. */
+    fun pauseCamera() {
+        h.removeCallbacks(flushR); h.removeCallbacks(idleR)
+        pending = false; ax = 0f; ay = 0f
+        if (camOn) { t(2, 1, 0f, 0f); camOn = false }
+    }
+
     private fun moveCam(dx: Float, dy: Float) {
         val ads = (if (M_RIGHT in held) p.adsMul else 1f) * (if (p.kSensi >= 0 && p.kSensi in held) p.sensAlt else 1f)
         if (!camOn) { cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true }
@@ -136,7 +146,7 @@ class Engine(ctx: Context, val p: Profile) {
         val k = p.mouseSpeed * boost
         cx += dx * p.sensX * ads * k / sw
         cy += dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
-        if (abs(cx - p.camX) > p.camRange || abs(cy - p.camY) > p.camRange * sw / sh) {
+        if (abs(cx - p.camX) > effH() || abs(cy - p.camY) > effV()) {
             t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy)
         } else t(1, 1, cx, cy)
     }
@@ -175,7 +185,7 @@ class Engine(ctx: Context, val p: Profile) {
         if (cursorMode) setCursorMode(false)
         // angkat lalu langsung sentuh lagi di titik tengah kamera = refresh instan
         if (camOn) t(2, 1, 0f, 0f)
-        cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true
+        camOn = false
     }
 
     fun releaseAll() {

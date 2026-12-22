@@ -285,7 +285,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                     background = rounded(a.withAlpha(60), dpf(10f), a, dp(1)); setPadding(dp(10), dp(8), dp(10), dp(8))
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
                 keyBtn("Tombol refresh mouse", p.kRefresh, 4)
-                popup.addView(txt(context, "Tekan tombol ini di game: mouse dimunculkan lalu langsung dikembalikan seperti semula.", 11f, T.SUB)
+                popup.addView(txt(context, "TAHAN tombol ini di game: mouse muncul. LEPAS: kembali ke mode kamera.", 11f, T.SUB)
                     .apply { setPadding(0, dp(4), 0, dp(4)) })
                 popup.addView(section(context, "SENSITIVITAS", a))
                 popup.addView(slider("Sensi X", .2f, 3f, p.sensX, { "%.2f".format(it) }) { p.sensX = it })
