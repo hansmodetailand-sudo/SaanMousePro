@@ -7,6 +7,7 @@ import android.os.SystemClock
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 
 class Engine(ctx: Context, val p: Profile) {
     val sound = KeySound(ctx)
@@ -119,7 +120,9 @@ class Engine(ctx: Context, val p: Profile) {
     private fun moveCam(dx: Float, dy: Float) {
         val ads = if (M_RIGHT in held) p.adsMul else 1f
         if (!camOn) { cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true }
-        val k = p.mouseSpeed
+        // akselerasi: makin cepat digeser, makin jauh kameranya
+        val boost = 1f + (p.accel / 10f) * min(hypot(dx, dy) / 20f, 2f)
+        val k = p.mouseSpeed * boost
         cx += dx * p.sensX * ads * k / sw
         cy += dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
         if (abs(cx - p.camX) > p.camRange || abs(cy - p.camY) > p.camRange * sw / sh) {

@@ -239,7 +239,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             else -> {
                 popup.addView(slider("Sensi X", .2f, 3f, p.sensX, { "%.2f".format(it) }) { p.sensX = it })
                 popup.addView(slider("Sensi Y", .2f, 3f, p.sensY, { "%.2f".format(it) }) { p.sensY = it })
-                popup.addView(slider("Pengali scope", .2f, 1.5f, p.adsMul, { "%.2f".format(it) }) { p.adsMul = it })
+                popup.addView(slider("Akselerasi", 0f, 10f, p.accel, { "%.1f".format(it) }) { p.accel = it })
                 popup.addView(slider("Jangkauan kamera", .05f, .3f, p.camRange, { "%.2f".format(it) }) { p.camRange = it })
             }
         }

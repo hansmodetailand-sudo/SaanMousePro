@@ -2,6 +2,8 @@ package com.saan.mousepro
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
+import java.io.File
 import android.view.KeyEvent
 import com.google.gson.Gson
 import java.io.ByteArrayOutputStream
@@ -37,13 +39,17 @@ data class Profile(
     var analogX: Float = 0.14f, var analogY: Float = 0.72f, var analogR: Float = 0.08f,
     var sound: Boolean = true, var soundVol: Float = 0.8f, var showOverlay: Boolean = false,
     // mouse
-    var mouseSpeed: Float = 1f, var hz: Int = 500,
+    var mouseSpeed: Float = 1f, var hz: Int = 500, var accel: Float = 0f,
     var pointerSize: Float = 1f, var pointerStyle: Int = 0, var pointerColor: Int = 4, var pointerVer: Int = 0,
     // bidik
     var crossOn: Boolean = false, var crossStyle: Int = 0, var crossSize: Float = 28f,
     var crossOffX: Float = 0f, var crossOffY: Float = 0f, var crossColor: Int = 0,
     // tampilan & fps
     var accent: Int = 0, var fpsOn: Boolean = false, var fpsFake: Boolean = false,
+    var fpsMin: Int = 180, var fpsMax: Int = 220,
+    // overlay keyboard: 0 mati, 1 full, 2 60%, 3 sepertiga
+    var kbStyle: Int = 0, var kbColor: Int = 0, var kbScale: Float = 1f,
+    var kbX: Float = .25f, var kbY: Float = .8f, var kbAlpha: Float = .9f,
     // aplikasi
     var userName: String = "Pemain", var games: MutableList<String> = mutableListOf(),
     var active: Int = 0, var slots: MutableList<Config> = mutableListOf(),
@@ -100,6 +106,9 @@ fun Profile.ensureSlots() {
     if (active !in slots.indices) active = 0
     if (pointerColor !in 0..4) pointerColor = 4
     if (crossColor !in 0..4) crossColor = 0
+    if (kbStyle !in 0..3) kbStyle = 0
+    if (kbColor !in 0..7) kbColor = 0
+    if (fpsMax < fpsMin + 10) fpsMax = fpsMin + 10
 }
 
 fun Profile.saveActive() {
@@ -163,4 +172,25 @@ object Store {
 /** Jembatan sederhana antar Activity dan Service. */
 object Bus {
     var pickDone: (() -> Unit)? = null
+}
+
+/** Catatan kesalahan: disimpan ke file agar bisa dilihat di Akun Saya. */
+object Crash {
+    private fun file(c: Context) = File(c.applicationContext.filesDir, "crash.txt")
+
+    fun install(c: Context) {
+        val app = c.applicationContext
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { File(app.filesDir, "crash.txt").writeText("FATAL\n" + Log.getStackTraceString(e)) } catch (_: Throwable) {}
+            old?.uncaughtException(t, e)
+        }
+    }
+
+    fun note(c: Context, tag: String, e: Throwable) {
+        try { file(c).writeText("$tag\n" + Log.getStackTraceString(e)) } catch (_: Throwable) {}
+    }
+
+    fun read(c: Context): String? = try { file(c).takeIf { it.exists() }?.readText() } catch (_: Throwable) { null }
+    fun clear(c: Context) { try { file(c).delete() } catch (_: Throwable) {} }
 }

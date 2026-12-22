@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
@@ -34,15 +35,18 @@ interface Host {
     fun pickPointerImage()
     fun hideKeyboard(v: View)
     fun applyScreen()
+    fun closePanel()
 }
 
-/** Menu melingkar: tombol X di tengah, 7 menu mengelilinginya. */
+/** Menu melingkar: tombol X di tengah, 9 menu mengelilinginya, dua tombol keluar di bawah. */
 class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) -> Unit,
-                 private val onExit: () -> Unit) : View(c) {
-    private val labels = listOf("KEYMAP", "RESOLUSI", "MOUSE", "KONFIG", "BIDIK", "TAMPILAN", "FPS")
-    private val icons = intArrayOf(Icons.KEYMAP, Icons.RES, Icons.MOUSE, Icons.CONFIG, Icons.AIM, Icons.THEME, Icons.FPS)
+                 private val onExit: () -> Unit, private val onQuit: (Boolean) -> Unit) : View(c) {
+    private val labels = listOf("KEYMAP", "SENSI", "RESOLUSI", "MOUSE", "KONFIG", "BIDIK", "OVERLAY", "TAMPILAN", "FPS")
+    private val icons = intArrayOf(Icons.KEYMAP, Icons.SENSI, Icons.RES, Icons.MOUSE, Icons.CONFIG,
+        Icons.AIM, Icons.OVR, Icons.THEME, Icons.FPS)
     private var prog = 0f
     private var pressed = -2
+    private var armedUntil = 0L
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     fun open() {
@@ -55,14 +59,23 @@ class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) 
 
     private fun m() = min(width, height).toFloat()
     private fun cx() = width / 2f
-    private fun cy() = height / 2f
+    private fun cy() = height * .45f
+    private fun big() = m() * .30f
     private fun ang(i: Int) = Math.toRadians(-90.0 + i * 360.0 / labels.size)
-    private fun ix(i: Int, k: Float) = cx() + (cos(ang(i)) * m() * .34f * k).toFloat()
-    private fun iy(i: Int, k: Float) = cy() + (sin(ang(i)) * m() * .34f * k).toFloat()
+    private fun ix(i: Int, k: Float) = cx() + (cos(ang(i)) * big() * k).toFloat()
+    private fun iy(i: Int, k: Float) = cy() + (sin(ang(i)) * big() * k).toFloat()
+
+    private fun pill(i: Int): RectF {
+        val w = m() * .5f; val h = m() * .095f; val gap = m() * .03f
+        val top = height - h - m() * .035f
+        val left = if (i == 0) cx() - gap / 2 - w else cx() + gap / 2
+        return RectF(left, top, left + w, top + h)
+    }
 
     private fun hit(x: Float, y: Float): Int {
-        if (hypot(x - cx(), y - cy()) <= m() * .13f) return -1
-        for (i in labels.indices) if (hypot(x - ix(i, 1f), y - iy(i, 1f)) <= m() * .078f * 1.25f) return i
+        if (hypot(x - cx(), y - cy()) <= m() * .105f) return -1
+        for (i in labels.indices) if (hypot(x - ix(i, 1f), y - iy(i, 1f)) <= m() * .062f * 1.25f) return i
+        for (i in 0..1) if (pill(i).contains(x, y)) return 100 + i
         return -2
     }
 
@@ -77,7 +90,18 @@ class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) 
                 val h = hit(e.x, e.y)
                 val was = pressed
                 pressed = -2; invalidate()
-                if (was != -2 && was != -3 && was == h) { if (h == -1) onExit() else onPick(h) }
+                if (was != -2 && was != -3 && was == h) {
+                    when {
+                        h == -1 -> onExit()
+                        h == 100 -> onQuit(false)
+                        h == 101 -> {
+                            val now = SystemClock.uptimeMillis()
+                            if (now < armedUntil) onQuit(true)
+                            else { armedUntil = now + 3000; postInvalidateDelayed(3100) }
+                        }
+                        h >= 0 -> onPick(h)
+                    }
+                }
             }
             MotionEvent.ACTION_CANCEL -> { pressed = -2; invalidate() }
         }
@@ -88,11 +112,11 @@ class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) 
         val d = resources.displayMetrics.density
         val a = (prog.coerceIn(0f, 1f) * 255).toInt()
         val k = prog.coerceAtLeast(0f)
-        val ri = m() * .078f; val rc = m() * .13f
+        val ri = m() * .062f; val rc = m() * .105f
 
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.5f * d; paint.color = accent.withAlpha(a / 4)
         paint.pathEffect = DashPathEffect(floatArrayOf(10f * d, 8f * d), 0f)
-        c.drawCircle(cx(), cy(), m() * .34f * k, paint)
+        c.drawCircle(cx(), cy(), big() * k, paint)
         paint.pathEffect = null
 
         for (i in labels.indices) {
@@ -105,8 +129,8 @@ class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) 
             c.drawCircle(x, y, rr, paint)
             Icons.draw(c, icons[i], x, y, rr * .62f, T.TEXT.withAlpha(a))
             paint.style = Paint.Style.FILL; paint.color = T.TEXT.withAlpha(a); paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.DEFAULT_BOLD; paint.textSize = maxOf(9f * d, ri * .34f); paint.letterSpacing = .08f
-            c.drawText(labels[i], x, y + rr + paint.textSize * 1.25f, paint)
+            paint.typeface = Typeface.DEFAULT_BOLD; paint.textSize = maxOf(8.5f * d, ri * .36f); paint.letterSpacing = .06f
+            c.drawText(labels[i], x, y + rr + paint.textSize * 1.2f, paint)
             paint.letterSpacing = 0f
         }
 
@@ -124,6 +148,25 @@ class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) 
         paint.color = T.TEXT.withAlpha(a); paint.textSize = rcc * .2f; paint.letterSpacing = .16f
         c.drawText("SIAGA", cx(), cy() + rcc * .72f, paint)
         paint.letterSpacing = 0f
+
+        // tombol keluar di bawah lingkaran
+        val armed = SystemClock.uptimeMillis() < armedUntil
+        for (i in 0..1) {
+            val r = pill(i)
+            val col = if (i == 0) accent else T.DANGER
+            val pr = pressed == 100 + i
+            paint.style = Paint.Style.FILL
+            paint.color = (if (i == 1 && armed) T.DANGER else if (pr) col.withAlpha(90) else col.withAlpha(34)).withAlpha(a.coerceAtMost(if (i == 1 && armed) 255 else 120))
+            c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f * d; paint.color = col.withAlpha(a)
+            c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint)
+            paint.style = Paint.Style.FILL; paint.color = (if (i == 1 && armed) Color.WHITE else T.TEXT).withAlpha(a)
+            paint.typeface = Typeface.DEFAULT_BOLD; paint.letterSpacing = .06f
+            paint.textSize = maxOf(9f * d, r.height() * .3f)
+            val t = if (i == 0) "KELUAR APLIKASI" else if (armed) "TEKAN LAGI: MATIKAN" else "MATIKAN APLIKASI"
+            c.drawText(t, r.centerX(), r.centerY() - (paint.ascent() + paint.descent()) / 2, paint)
+            paint.letterSpacing = 0f
+        }
     }
 }
 
@@ -179,20 +222,21 @@ class CrosshairView(c: Context, private val p: Profile) : View(c) {
     }
 }
 
-/** Penghitung FPS pojok kiri bawah: asli (mengikuti Hz layar) atau palsu (tampilan saja). */
-class FpsView(c: Context) : TextView(c), Choreographer.FrameCallback {
+/** Penghitung FPS pojok kiri bawah, gaya monitor PC: asli (mengikuti Hz layar) atau gimmick yang bisa diatur. */
+class FpsView(c: Context, private val p: Profile) : TextView(c), Choreographer.FrameCallback {
     private var on = false
     private var fake = false
     private var frames = 0
     private var t0 = 0L
-    private var fakeVal = 212
+    private var fakeVal = 0
     private var nextFake = 0L
 
     init {
-        text = "FPS --"; setTextColor(Color.WHITE); typeface = Typeface.MONOSPACE; textSize = 12f
-        setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-        background = GradientDrawable().apply { setColor(0xFF000000.toInt()); cornerRadius = c.dpf(6f) }
-        setPadding(c.dp(10), c.dp(5), c.dp(10), c.dp(5))
+        text = "FPS  --"; setTextColor(0xFFE2E2E2.toInt()); textSize = 13f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        letterSpacing = .3f
+        background = GradientDrawable().apply { setColor(0xFF000000.toInt()); cornerRadius = c.dpf(3f) }
+        setPadding(c.dp(12), c.dp(6), c.dp(14), c.dp(6))
         visibility = GONE
     }
 
@@ -211,16 +255,20 @@ class FpsView(c: Context) : TextView(c), Choreographer.FrameCallback {
     }
 
     private fun pickFake(): Int {
+        val lo = minOf(p.fpsMin, p.fpsMax - 10); val hi = maxOf(p.fpsMax, lo + 10)
+        val span = hi - lo
         val r = Random.nextInt(100)
         var v: Int
+        var tries = 0
         do {
             v = when {
-                r < 50 -> Random.nextInt(205, 221)
-                r < 80 -> Random.nextInt(190, 205)
-                else -> Random.nextInt(180, 190)
+                r < 50 -> hi - Random.nextInt(0, maxOf(1, (span * .3f).toInt()))
+                r < 80 -> hi - (span * .3f).toInt() - Random.nextInt(0, maxOf(1, (span * .35f).toInt()))
+                else -> lo + Random.nextInt(0, maxOf(1, (span * .3f).toInt()))
             }
-        } while (kotlin.math.abs(v - fakeVal) < 5)
-        return v
+            tries++
+        } while (kotlin.math.abs(v - fakeVal) < minOf(5, span / 3) && tries < 8)
+        return v.coerceIn(lo, hi)
     }
 
     override fun doFrame(ns: Long) {
@@ -230,12 +278,12 @@ class FpsView(c: Context) : TextView(c), Choreographer.FrameCallback {
         frames++
         if (fake) {
             if (now >= nextFake) {
-                fakeVal = pickFake(); text = "FPS $fakeVal"
+                fakeVal = pickFake(); text = "FPS  $fakeVal"
                 nextFake = now + Random.nextLong(1100, 2000)
             }
             frames = 0; t0 = now
         } else if (now - t0 >= 1000) {
-            text = "FPS " + (frames * 1000f / (now - t0)).roundToInt()
+            text = "FPS  " + (frames * 1000f / (now - t0)).roundToInt()
             frames = 0; t0 = now
         }
         Choreographer.getInstance().postFrameCallback(this)

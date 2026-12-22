@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private var kbChip: TextView? = null
     private var statusTv: TextView? = null
     private var svcTv: TextView? = null
+    private var crashTv: TextView? = null
+    private lateinit var crashBtns: LinearLayout
 
     private val permL = Shizuku.OnRequestPermissionResultListener { _, _ ->
         runOnUiThread { try { Svc.bind(this); refresh() } catch (_: Throwable) {} }
@@ -51,6 +53,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
+        Crash.install(this)
         p = Store.get(this)
         try {
             Shizuku.addRequestPermissionResultListener(permL)
@@ -356,7 +359,8 @@ class MainActivity : Activity() {
         val launch = packageManager.getLaunchIntentForPackage(pkg)
         if (launch == null) { toast("Game tidak ditemukan"); return }
         try {
-            startForegroundService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACT_GAME))
+            startForegroundService(Intent(this, OverlayService::class.java)
+                .setAction(OverlayService.ACT_GAME).putExtra("pkg", pkg))
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(launch)
         } catch (e: Throwable) { toast("Gagal memulai: ${e.message}") }
@@ -413,6 +417,18 @@ class MainActivity : Activity() {
         right.addView(actionButton(this, "Hentikan layanan Saan", accent, false, danger = true) {
             stopService(Intent(this, OverlayService::class.java)); refresh()
         }, LinearLayout.LayoutParams(-1, dp(44)))
+        crashTv = txt(this, "", 10f, T.SUB).apply { setPadding(0, dp(14), 0, dp(6)) }
+        right.addView(crashTv)
+        crashBtns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        crashBtns.addView(actionButton(this, "Salin log", accent, false) {
+            val t = Crash.read(this) ?: return@actionButton
+            (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .setPrimaryClip(android.content.ClipData.newPlainText("log", t))
+            toast("Log disalin")
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        crashBtns.addView(actionButton(this, "Hapus log", accent, false) { Crash.clear(this); refresh() },
+            LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(10) })
+        right.addView(crashBtns)
         root.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(16) })
         return scrollPage(root)
     }
@@ -435,7 +451,8 @@ class MainActivity : Activity() {
         b.addView(txt(this, "SUARA & TAMPILAN", 11f, accent, true).apply { letterSpacing = .14f })
         b.addView(toggleRow(this, accent, "Suara keyboard", null, p.sound) { p.sound = it; save() })
         b.addView(sliderRow(this, accent, "Volume suara", 0f, 1f, p.soundVol, { "%.2f".format(it) }, { p.soundVol = it }, ::save))
-        b.addView(toggleRow(this, accent, "Overlay keyboard & mouse", "Papan kecil di layar game", p.showOverlay) { p.showOverlay = it; save() })
+        b.addView(txt(this, "Overlay keyboard, sensitivitas, FPS, dan lainnya diatur langsung di dalam game: ketuk bola S.",
+            12f, T.SUB).apply { setPadding(0, dp(10), 0, 0) })
         b.addView(txt(this, "Tips: tombol ` (di bawah Esc) untuk jeda/lanjut. Alt kiri = mode kursor untuk menu game.",
             12f, T.SUB).apply { setPadding(0, dp(14), 0, 0) })
         root.addView(a, LinearLayout.LayoutParams(0, -2, 1f))
@@ -459,6 +476,9 @@ class MainActivity : Activity() {
         val ov = if (Settings.canDrawOverlays(this)) "aktif ✓" else "belum aktif"
         st.text = "Shizuku: $sh\nOverlay: $ov"
         svcTv?.text = "Layanan Saan: " + if (OverlayService.instance != null) "berjalan ✓" else "berhenti"
+        val log = Crash.read(this)
+        crashTv?.text = if (log == null) "Log kesalahan: tidak ada" else "LOG KESALAHAN TERAKHIR:\n" + log.take(700)
+        if (::crashBtns.isInitialized) crashBtns.visibility = if (log == null) View.GONE else View.VISIBLE
     }
 
     private fun updateChips() {

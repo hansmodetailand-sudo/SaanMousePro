@@ -18,15 +18,18 @@ import kotlin.math.min
 
 /** Isi panel kanan. Nomor = urutan menu di RadialMenu. */
 object Panels {
-    const val RES = 1; const val MOUSE = 2; const val CONFIG = 3; const val AIM = 4; const val THEME = 5; const val FPS = 6
+    const val SENSI = 1; const val RES = 2; const val MOUSE = 3; const val CONFIG = 4
+    const val AIM = 5; const val OVERLAY = 6; const val THEME = 7; const val FPS = 8
 
     fun title(kind: Int) = when (kind) {
-        RES -> "RESOLUSI"; MOUSE -> "MOUSE"; CONFIG -> "KONFIGURASI KEYMAPPING"
-        AIM -> "BIDIK / CROSSHAIR"; THEME -> "TAMPILAN"; else -> "FPS PC"
+        SENSI -> "SENSITIVITAS"; RES -> "RESOLUSI"; MOUSE -> "MOUSE"; CONFIG -> "KONFIGURASI KEYMAPPING"
+        AIM -> "BIDIK / CROSSHAIR"; OVERLAY -> "OVERLAY KEYBOARD"; THEME -> "TAMPILAN"; else -> "FPS PC"
     }
 
     fun build(kind: Int, h: Host, body: LinearLayout) {
         when (kind) {
+            SENSI -> sensi(h, body)
+            OVERLAY -> overlay(h, body)
             RES -> resolution(h, body)
             MOUSE -> mouse(h, body)
             CONFIG -> config(h, body)
@@ -34,6 +37,108 @@ object Panels {
             THEME -> theme(h, body)
             FPS -> fps(h, body)
         }
+    }
+
+    // ------------------------------------------------------------------ SENSI
+    private fun stepRow(c: Context, a: Int, name: String, lo: Float, hi: Float, step: Float, v: Float,
+                        fmt: (Float) -> String, set: (Float) -> Unit): View {
+        val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(0, c.dp(10), 0, 0) }
+        val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+        val value = txt(c, fmt(v), 15f, T.TEXT, true)
+        top.addView(txt(c, name, 15f, T.TEXT, true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(value)
+        box.addView(top)
+        var cur = v
+        val sb = android.widget.SeekBar(c).apply {
+            max = 1000
+            progress = ((v - lo) / (hi - lo) * 1000).toInt().coerceIn(0, 1000)
+            progressTintList = android.content.res.ColorStateList.valueOf(a)
+            thumbTintList = android.content.res.ColorStateList.valueOf(a)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(T.LINE)
+        }
+        fun apply(x: Float) {
+            cur = (Math.round(x.coerceIn(lo, hi) * 100) / 100f)
+            sb.progress = ((cur - lo) / (hi - lo) * 1000).toInt().coerceIn(0, 1000)
+            value.text = fmt(cur); set(cur)
+        }
+        sb.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: android.widget.SeekBar, pr: Int, u: Boolean) {
+                if (!u) return
+                cur = Math.round((lo + (hi - lo) * pr / 1000f) * 100) / 100f
+                value.text = fmt(cur); set(cur)
+            }
+            override fun onStartTrackingTouch(s: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(s: android.widget.SeekBar) {}
+        })
+        fun sq(g: String, d: Float) = TextView(c).apply {
+            text = g; textSize = 22f; gravity = Gravity.CENTER; setTextColor(T.TEXT); typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = rounded(T.SURF2, c.dpf(12f), T.LINE, c.dp(1))
+            setOnClickListener { apply(cur + d) }; pressFx()
+        }
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(sq("−", -step), LinearLayout.LayoutParams(c.dp(44), c.dp(44)))
+        row.addView(sb, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = c.dp(6); rightMargin = c.dp(6) })
+        row.addView(sq("+", step), LinearLayout.LayoutParams(c.dp(44), c.dp(44)))
+        box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(4) })
+        return box
+    }
+
+    private fun sensi(h: Host, body: LinearLayout) {
+        val c = h.ctx(); val a = h.accent(); val p = h.prof()
+        val y0 = p.sensY; val x0 = p.sensX; val a0 = p.accel
+        body.addView(txt(c, "Atur langsung di dalam game. Perubahan langsung terasa.", 12f, T.SUB))
+        body.addView(stepRow(c, a, "Sensitivity Y", .2f, 5f, .01f, p.sensY, { "%.2f".format(it) }) { p.sensY = it })
+        body.addView(stepRow(c, a, "Sensitivity X", .2f, 5f, .01f, p.sensX, { "%.2f".format(it) }) { p.sensX = it })
+        body.addView(stepRow(c, a, "Akselerasi", 0f, 10f, .1f, p.accel, { "%.1f".format(it) }) { p.accel = it })
+        body.addView(txt(c, "Akselerasi: makin tinggi, kamera makin jauh bergerak saat mouse digeser cepat. 0 = mati.",
+            11f, T.SUB).apply { setPadding(0, c.dp(12), 0, c.dp(10)) })
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(actionButton(c, "Batal", a, false) {
+            p.sensY = y0; p.sensX = x0; p.accel = a0; h.save(); h.closePanel()
+        }, LinearLayout.LayoutParams(0, c.dp(46), 1f))
+        row.addView(actionButton(c, "Simpan", a, true) { h.save(); h.toast("Sensitivitas disimpan"); h.closePanel() },
+            LinearLayout.LayoutParams(0, c.dp(46), 1f).apply { leftMargin = c.dp(10) })
+        body.addView(row)
+    }
+
+    // ------------------------------------------------------------------ OVERLAY KEYBOARD
+    private fun overlay(h: Host, body: LinearLayout) {
+        val c = h.ctx(); val a = h.accent(); val p = h.prof()
+        fun upd() { h.refreshViews() }
+        body.addView(section(c, "BENTUK", a).apply { setPadding(0, 0, 0, c.dp(6)) })
+        val styles = listOf(0, 1, 2, 3)
+        val names = listOf("Mati", "Full", "60%", "1/3")
+        val holder = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        fun chips() {
+            holder.removeAllViews()
+            holder.addView(chipRow(c, a, names, styles.indexOf(p.kbStyle).coerceAtLeast(0)) { i ->
+                p.kbStyle = styles[i]; h.save(); upd(); chips()
+            })
+        }
+        chips(); body.addView(holder)
+        body.addView(txt(c, "Full = keyboard lengkap + mouse. 60% = tanpa numpad & navigasi. 1/3 = tombol 1-5, TAB-T, CAPS-G, SHIFT-V + mouse.",
+            11f, T.SUB).apply { setPadding(0, c.dp(8), 0, 0) })
+
+        body.addView(section(c, "WARNA", a))
+        val colorHolder = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        fun colors() {
+            colorHolder.removeAllViews()
+            for (r in 0 until 2) {
+                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+                swatches(c, row, Palette.colors.toList().subList(r * 4, r * 4 + 4), Palette.names.subList(r * 4, r * 4 + 4),
+                    p.kbColor - r * 4, a) { i -> p.kbColor = r * 4 + i; h.save(); upd(); colors() }
+                colorHolder.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(6) })
+            }
+        }
+        colors(); body.addView(colorHolder)
+
+        body.addView(section(c, "UKURAN & POSISI", a))
+        body.addView(sliderRow(c, a, "Ukuran", .4f, 2f, p.kbScale, { "%.2f×".format(it) }, { p.kbScale = it; upd() }, { h.save() }))
+        body.addView(sliderRow(c, a, "Posisi kiri ↔ kanan", 0f, 1f, p.kbX, { "${(it * 100).toInt()}%" }, { p.kbX = it; upd() }, { h.save() }))
+        body.addView(sliderRow(c, a, "Posisi atas ↕ bawah", 0f, 1f, p.kbY, { "${(it * 100).toInt()}%" }, { p.kbY = it; upd() }, { h.save() }))
+        body.addView(sliderRow(c, a, "Transparansi", .3f, 1f, p.kbAlpha, { "${(it * 100).toInt()}%" }, { p.kbAlpha = it; upd() }, { h.save() }))
+        body.addView(txt(c, "Tips: seret overlay langsung di area gelap sebelah kiri untuk memindahnya. Ketuk sekali (tanpa menggeser) untuk menutup panel.",
+            11f, T.SUB).apply { setPadding(0, c.dp(10), 0, c.dp(8)) })
     }
 
     // ------------------------------------------------------------------ RESOLUSI
@@ -375,6 +480,13 @@ object Panels {
         body.addView(toggleRow(c, a, "FPS palsu (tampilan saja)", "Angka berganti 180–220, bukan FPS sebenarnya", p.fpsFake) {
             p.fpsFake = it; h.save(); h.refreshViews()
         })
+        body.addView(section(c, "ATUR FPS PALSU", a))
+        body.addView(sliderRow(c, a, "FPS tertinggi", 60f, 500f, p.fpsMax.toFloat(), { "${it.toInt()}" }, {
+            p.fpsMax = it.toInt(); if (p.fpsMin > p.fpsMax - 10) p.fpsMin = p.fpsMax - 10
+        }, { h.save(); h.reopenPanel() }))
+        body.addView(sliderRow(c, a, "FPS terendah", 20f, 480f, p.fpsMin.toFloat(), { "${it.toInt()}" }, {
+            p.fpsMin = it.toInt(); if (p.fpsMax < p.fpsMin + 10) p.fpsMax = p.fpsMin + 10
+        }, { h.save(); h.reopenPanel() }))
         body.addView(txt(c, "Jika FPS palsu mati, angka yang tampil adalah FPS asli layar HP kamu (saat ini $hz Hz), " +
             "jadi HP dengan layar 60 Hz akan menampilkan sekitar 60.", 12f, T.SUB).apply { setPadding(0, c.dp(14), 0, c.dp(8)) })
     }

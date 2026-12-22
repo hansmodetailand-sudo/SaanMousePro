@@ -29,6 +29,7 @@ class OverlayService : Service(), Host {
         @Volatile var instance: OverlayService? = null
         const val ACT_STOP = "com.saan.mousepro.STOP"
         const val ACT_GAME = "com.saan.mousepro.GAME"
+        @Volatile var gamePkg: String? = null
     }
 
     private lateinit var wm: WindowManager
@@ -68,8 +69,25 @@ class OverlayService : Service(), Host {
     override fun refreshViews() {
         cross.invalidate(); cursor.invalidate()
         fpsV.configure(p.fpsOn, p.fpsFake)
-        kb.visibility = if (mode == 1 && p.showOverlay) View.VISIBLE else View.GONE
+        layoutKb()
         styleBall()
+    }
+
+    /** Ukuran, posisi, warna, dan bentuk overlay keyboard sesuai Profile. */
+    private fun layoutKb() {
+        if (!::kb.isInitialized) return
+        kb.apply()
+        if (p.kbStyle == 0 || pickHidden) { kb.visibility = View.GONE; return }
+        val base = when (p.kbStyle) { 1 -> 560; 2 -> 420; else -> 250 }
+        val wpx = (dp(base) * p.kbScale).toInt().coerceAtLeast(dp(60))
+        val hpx = (wpx / kb.aspect()).toInt().coerceAtLeast(dp(30))
+        val lp = kb.layoutParams as FrameLayout.LayoutParams
+        lp.width = wpx; lp.height = hpx; lp.gravity = Gravity.TOP or Gravity.START
+        lp.leftMargin = (p.kbX * eng.sw - wpx / 2f).toInt()
+        lp.topMargin = (p.kbY * eng.sh - hpx / 2f).toInt()
+        kb.layoutParams = lp
+        kb.alpha = p.kbAlpha
+        kb.visibility = View.VISIBLE
     }
 
     override fun reopenPanel() { if (panelKind > 0) openPanel(panelKind, false) }
@@ -153,6 +171,7 @@ class OverlayService : Service(), Host {
     // ------------------------------------------------------------------ siklus hidup
     override fun onCreate() {
         super.onCreate()
+        Crash.install(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("s", "Saan Mouse Pro", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 0,
@@ -174,16 +193,16 @@ class OverlayService : Service(), Host {
         Svc.bind(this)
 
         root = Capture(this)
-        kb = KbMouseView(this).apply { alpha = .9f; visibility = View.GONE }
-        root.addView(kb, FrameLayout.LayoutParams(dp(250), dp(165), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-            .apply { setMargins(0, 0, 0, dp(12)) })
+        kb = KbMouseView(this, p).apply { visibility = View.GONE }
+        root.addView(kb, FrameLayout.LayoutParams(dp(250), dp(165), Gravity.TOP or Gravity.START))
         cross = CrosshairView(this, p); root.addView(cross, FrameLayout.LayoutParams(-1, -1))
         cursor = CursorView(this, p); root.addView(cursor, FrameLayout.LayoutParams(-1, -1))
-        fpsV = FpsView(this)
+        fpsV = FpsView(this, p)
         root.addView(fpsV, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START)
             .apply { setMargins(dp(14), 0, 0, dp(14)) })
         uiLayer = FrameLayout(this).apply { visibility = View.GONE }
-        scrim = View(this).apply { setBackgroundColor(0xB0050A0C.toInt()); setOnClickListener { onScrim() } }
+        scrim = View(this).apply { setBackgroundColor(0xB0050A0C.toInt()) }
+        setupScrimTouch()
         uiLayer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         root.addView(uiLayer, FrameLayout.LayoutParams(-1, -1))
 
@@ -205,7 +224,10 @@ class OverlayService : Service(), Host {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         when (i?.action) {
             ACT_STOP -> { stopSelf(); return START_NOT_STICKY }
-            ACT_GAME -> ui.postDelayed({ if (mode != 2) setMode(1) }, 1200)
+            ACT_GAME -> {
+                i.getStringExtra("pkg")?.let { gamePkg = it }
+                ui.postDelayed({ if (mode != 2) setMode(1) }, 1200)
+            }
         }
         return START_NOT_STICKY
     }
@@ -278,7 +300,13 @@ class OverlayService : Service(), Host {
 
     fun setMode(m: Int) {
         if (m == mode) return
+        val old = mode
         mode = m
+        // lepas semua sentuhan & tangkapan mouse SEBELUM jendela berubah, supaya game tidak menggantung
+        if (m != 1) {
+            try { root.releasePointerCapture() } catch (_: Throwable) {}
+            if (old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
+        }
         applyFlags()
         uiLayer.visibility = if (m == 2) View.VISIBLE else View.GONE
         if (m != 2) clearUi()
@@ -286,8 +314,6 @@ class OverlayService : Service(), Host {
         if (m == 1) {
             root.requestFocus()
             root.postDelayed({ if (mode == 1) root.requestPointerCapture() }, 250)
-        } else {
-            root.releasePointerCapture(); eng.releaseAll()
         }
         refreshViews()
     }
@@ -297,14 +323,21 @@ class OverlayService : Service(), Host {
         @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
         eng.sw = max(m.widthPixels, m.heightPixels); eng.sh = min(m.widthPixels, m.heightPixels)
         try { Svc.service?.setScreen(eng.sw, eng.sh) } catch (_: Exception) {}
+        layoutKb()
     }
 
     // ------------------------------------------------------------------ menu / panel / editor
     private fun openUi() {
         if (mode == 2) return
-        setMode(2)
-        makeRadial()
-        scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(220).start()
+        try {
+            setMode(2)
+            makeRadial()
+            scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(220).start()
+        } catch (e: Throwable) {
+            Crash.note(this, "openUi", e)
+            toast("Menu gagal dibuka: " + (e.message ?: e.javaClass.simpleName))
+            setMode(1)
+        }
     }
 
     private fun clearUi() {
@@ -315,20 +348,33 @@ class OverlayService : Service(), Host {
 
     private fun makeRadial() {
         radial?.let { uiLayer.removeView(it) }
-        val r = RadialMenu(this, accent(), { onMenuPick(it) }, { setMode(1) })
+        val r = RadialMenu(this, accent(), { onMenuPick(it) }, { setMode(1) }, { quit(it) })
         radial = r
         uiLayer.addView(r, FrameLayout.LayoutParams(-1, -1))
         r.open()
     }
 
     private fun onMenuPick(i: Int) {
-        if (i == 0) openEditor() else openPanel(i, true)
+        try {
+            if (i == 0) openEditor() else openPanel(i, true)
+        } catch (e: Throwable) {
+            Crash.note(this, "menu $i", e)
+            toast("Gagal membuka menu: " + (e.message ?: e.javaClass.simpleName))
+        }
+    }
+
+    /** Keluar dari Saan; killGame = matikan juga game yang sedang dimainkan. */
+    private fun quit(killGame: Boolean) {
+        val pkg = gamePkg
+        ui.postDelayed({ stopSelf() }, 3500)
+        if (killGame && pkg != null) Svc.shell("am force-stop $pkg") { stopSelf() } else stopSelf()
     }
 
     private fun openPanel(kind: Int, animate: Boolean) {
         radial?.visibility = View.GONE
         panel?.let { uiLayer.removeView(it) }
         panelKind = kind
+        scrim.animate().alpha(if (kind == Panels.OVERLAY) .35f else 1f).setDuration(150).start()
         val w = resources.displayMetrics.widthPixels / 2
         val pn = SidePanel(this, accent(), Panels.title(kind)) { closePanel() }
         Panels.build(kind, this, pn.body)
@@ -340,9 +386,11 @@ class OverlayService : Service(), Host {
         }
     }
 
-    private fun closePanel() {
+    override fun closePanel() {
         val pn = panel ?: return
+        val wasOverlay = panelKind == Panels.OVERLAY
         panel = null; panelKind = -1
+        if (wasOverlay) scrim.animate().alpha(1f).setDuration(150).start()
         try {
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(pn.windowToken, 0)
         } catch (_: Throwable) {}
@@ -352,7 +400,33 @@ class OverlayService : Service(), Host {
         save()
     }
 
-    private fun onScrim() { if (panel != null) closePanel() }
+    private fun onScrim() {
+        if (panel != null) closePanel() else if (radial != null) setMode(1)
+    }
+
+    /** Ketuk area kosong = tutup. Saat panel Overlay terbuka, seret area kosong = geser overlay keyboard. */
+    private fun setupScrimTouch() {
+        var sx = 0f; var sy = 0f; var offX = 0f; var offY = 0f; var drag = false
+        scrim.setOnTouchListener { v, e ->
+            val dragging = panelKind == Panels.OVERLAY && p.kbStyle != 0
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.x; sy = e.y; drag = false
+                    offX = p.kbX * v.width - e.x; offY = p.kbY * v.height - e.y
+                }
+                MotionEvent.ACTION_MOVE -> if (dragging) {
+                    if (!drag && (abs(e.x - sx) > dp(8) || abs(e.y - sy) > dp(8))) drag = true
+                    if (drag) {
+                        p.kbX = ((e.x + offX) / v.width).coerceIn(0f, 1f)
+                        p.kbY = ((e.y + offY) / v.height).coerceIn(0f, 1f)
+                        layoutKb()
+                    }
+                }
+                MotionEvent.ACTION_UP -> { if (drag) save() else onScrim(); drag = false }
+            }
+            true
+        }
+    }
 
     private fun openEditor() {
         radial?.let { uiLayer.removeView(it) }; radial = null

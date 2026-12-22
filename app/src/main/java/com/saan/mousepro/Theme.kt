@@ -297,7 +297,7 @@ object Art {
 /** Ikon garis sederhana (digambar manual, ikut warna aksen). */
 object Icons {
     const val KEYMAP = 0; const val RES = 1; const val MOUSE = 2; const val CONFIG = 3
-    const val AIM = 4; const val THEME = 5; const val FPS = 6
+    const val AIM = 4; const val THEME = 5; const val FPS = 6; const val SENSI = 7; const val OVR = 8
     const val GAME = 10; const val USER = 11; const val GEAR = 12
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -352,6 +352,18 @@ object Icons {
                 c.drawLine(cx - .5f * r, cy + .05f * r, cx + .5f * r, cy + .05f * r, p)
                 c.drawLine(cx, cy + .05f * r, cx + .26f * r, cy - .25f * r, p)
                 p.style = Paint.Style.FILL; c.drawCircle(cx, cy + .05f * r, r * .07f, p)
+            }
+            SENSI -> {
+                p.style = Paint.Style.STROKE
+                val path = Path()
+                path.moveTo(cx - .55f * r, cy); path.quadTo(cx, cy - .6f * r, cx + .55f * r, cy)
+                path.quadTo(cx, cy + .6f * r, cx - .55f * r, cy)
+                c.drawPath(path, p)
+                p.style = Paint.Style.FILL; c.drawCircle(cx, cy, r * .16f, p)
+            }
+            OVR -> {
+                c.drawRoundRect(cx - .5f * r, cy - .1f * r, cx + .3f * r, cy + .45f * r, .08f * r, .08f * r, p)
+                c.drawRoundRect(cx - .3f * r, cy - .45f * r, cx + .5f * r, cy + .1f * r, .08f * r, .08f * r, p)
             }
             GAME -> {
                 c.drawRoundRect(cx - .6f * r, cy - .32f * r, cx + .6f * r, cy + .32f * r, .3f * r, .3f * r, p)
