@@ -169,18 +169,16 @@ class Engine(ctx: Context, val p: Profile) {
         val k = p.mouseSpeed * boost
         cx += dx * p.sensX * ads * k / sw
         cy += dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
-        // Keep the virtual finger down while moving. Clamp at the safe area edge;
-        // idleR recenters only after movement stops, avoiding an up/down interruption
-        // in the middle of a camera swipe.
-        val minX = (p.camX - effH()).coerceAtLeast(0.01f)
-        val maxX = (p.camX + effH()).coerceAtMost(0.99f)
-        val minY = (p.camY - effV()).coerceAtLeast(0.01f)
-        val maxY = (p.camY + effV()).coerceAtMost(0.99f)
-        val nextX = cx.coerceIn(minX, maxX)
-        val nextY = cy.coerceIn(minY, maxY)
-        if (nextX != cx || nextY != cy) {
-            cx = nextX
-            cy = nextY
+        
+        if (abs(cx - p.camX) > effH() ||
+            abs(cy - p.camY) > effV()) {
+
+            t(2, 1, 0f, 0f)
+            cx = p.camX
+            cy = p.camY
+            t(0, 1, cx, cy)
+
+        } else {
             t(1, 1, cx, cy)
         }
     }
