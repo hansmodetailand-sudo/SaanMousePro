@@ -7,46 +7,122 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.*
 import android.view.WindowManager.LayoutParams as WL
-import android.view.animation.OvershootInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
-class OverlayService : Service() {
+class OverlayService : Service(), Host {
+    companion object {
+        @Volatile var instance: OverlayService? = null
+        const val ACT_STOP = "com.saan.mousepro.STOP"
+        const val ACT_GAME = "com.saan.mousepro.GAME"
+    }
+
     private lateinit var wm: WindowManager
     private lateinit var p: Profile
     private lateinit var eng: Engine
     private lateinit var root: Capture
     private lateinit var kb: KbMouseView
-    private lateinit var editor: EditorView
-    private lateinit var dock: LinearLayout
-    private lateinit var fab: TextView
-    private lateinit var menu: LinearLayout
+    private lateinit var cross: CrosshairView
+    private lateinit var cursor: CursorView
+    private lateinit var fpsV: FpsView
+    private lateinit var uiLayer: FrameLayout
+    private lateinit var scrim: View
+    private lateinit var ball: TextView
     private lateinit var rp: WL
     private lateinit var fp: WL
-    private var mode = 0
+    private var radial: RadialMenu? = null
+    private var panel: SidePanel? = null
+    private var panelKind = -1
+    private var editor: EditorLayer? = null
+    private var pickHidden = false
+    private val ui = Handler(Looper.getMainLooper())
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private val DARK = 0xFF3A3F47.toInt()
+    /** 0 = diam (sentuhan lewat), 1 = game (mouse ditangkap), 2 = menu/pengaturan */
+    var mode = -1; private set
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
+
+    // ------------------------------------------------------------------ Host
+    override fun prof(): Profile = p
+    override fun engine(): Engine = eng
+    override fun ctx(): Context = this
+    override fun accent(): Int = Palette.accent(p)
+    override fun save() { Store.save(this) }
+    override fun toast(s: String) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show() }
+    override fun applyScreen() { updateScreen() }
+
+    override fun refreshViews() {
+        cross.invalidate(); cursor.invalidate()
+        fpsV.configure(p.fpsOn, p.fpsFake)
+        kb.visibility = if (mode == 1 && p.showOverlay) View.VISIBLE else View.GONE
+        styleBall()
+    }
+
+    override fun reopenPanel() { if (panelKind > 0) openPanel(panelKind, false) }
+
+    override fun hideKeyboard(v: View) {
+        try {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+        } catch (_: Throwable) {}
+        v.clearFocus(); root.requestFocus()
+    }
+
+    override fun pickPointerImage() {
+        pickHidden = true
+        root.visibility = View.INVISIBLE
+        applyFlags()
+        Bus.pickDone = {
+            Bus.pickDone = null
+            pickHidden = false
+            root.visibility = View.VISIBLE
+            applyFlags(); refreshViews(); reopenPanel()
+        }
+        try {
+            startActivity(Intent(this, PickImageActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Throwable) { Bus.pickDone?.invoke(); toast("Tidak bisa membuka pemilih gambar") }
+    }
+
+    // ------------------------------------------------------------------ tangkap input
     inner class Capture(c: Context) : FrameLayout(c) {
         private var last = 0
         init { isFocusable = true; isFocusableInTouchMode = true }
 
         override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
             if (k == KeyEvent.KEYCODE_GRAVE) { setMode(if (mode == 1) 0 else 1); return true }
-            if (mode == 2) { editor.onKey(k); return true }
-            if (mode == 1 && e.repeatCount == 0) eng.key(k, true)
+            if (mode == 2) {
+                if (k == KeyEvent.KEYCODE_ESCAPE) { backUi(); return true }
+                editor?.onKey(k); return true
+            }
+            if (mode == 1 && e.repeatCount == 0) {
+                if (k == KeyEvent.KEYCODE_ALT_LEFT) { eng.toggleCursor(); return true }
+                eng.key(k, true)
+            }
             return true
         }
-        override fun onKeyUp(k: Int, e: KeyEvent): Boolean { if (mode == 1) eng.key(k, false); return true }
+
+        override fun onKeyUp(k: Int, e: KeyEvent): Boolean {
+            if (mode == 1 && k != KeyEvent.KEYCODE_ALT_LEFT) eng.key(k, false)
+            return true
+        }
+
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            super.onWindowFocusChanged(hasFocus)
+            if (hasFocus && mode == 1) postDelayed({ if (mode == 1) requestPointerCapture() }, 150)
+        }
 
         override fun onCapturedPointerEvent(e: MotionEvent): Boolean {
             if (mode != 1) return false
@@ -65,6 +141,7 @@ class OverlayService : Service() {
             last = b
             return true
         }
+
         private fun btn(n: Int, o: Int, f: Int, code: Int) {
             val a = n and f; val b = o and f
             if (a != 0 && b == 0) eng.key(code, true) else if (a == 0 && b != 0) eng.key(code, false)
@@ -73,14 +150,21 @@ class OverlayService : Service() {
 
     override fun onBind(i: Intent?): IBinder? = null
 
+    // ------------------------------------------------------------------ siklus hidup
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("s", "Saan Mouse Pro", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this, 0,
+            Intent(this, OverlayService::class.java).setAction(ACT_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "s").setContentTitle("Saan Mouse Pro aktif")
-            .setSmallIcon(android.R.drawable.ic_menu_edit).build()
+            .setContentText("Ketuk Berhenti untuk menutup layanan")
+            .setSmallIcon(android.R.drawable.ic_menu_edit)
+            .addAction(Notification.Action.Builder(
+                Icon.createWithResource(this, android.R.drawable.ic_delete), "Berhenti", stop).build())
+            .build()
         if (Build.VERSION.SDK_INT >= 34)
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(1, n, 0x40000000) // FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         else startForeground(1, n)
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -91,112 +175,201 @@ class OverlayService : Service() {
 
         root = Capture(this)
         kb = KbMouseView(this).apply { alpha = .9f; visibility = View.GONE }
-        root.addView(kb, FrameLayout.LayoutParams(dp(250), dp(165), Gravity.BOTTOM or Gravity.START)
-            .apply { setMargins(dp(12), 0, 0, dp(12)) })
-        editor = EditorView(this, p) { Store.save(this) }.apply { visibility = View.GONE }
-        editor.onExit = { setMode(0) }
-        root.addView(editor, FrameLayout.LayoutParams(-1, -1))
+        root.addView(kb, FrameLayout.LayoutParams(dp(250), dp(165), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            .apply { setMargins(0, 0, 0, dp(12)) })
+        cross = CrosshairView(this, p); root.addView(cross, FrameLayout.LayoutParams(-1, -1))
+        cursor = CursorView(this, p); root.addView(cursor, FrameLayout.LayoutParams(-1, -1))
+        fpsV = FpsView(this)
+        root.addView(fpsV, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START)
+            .apply { setMargins(dp(14), 0, 0, dp(14)) })
+        uiLayer = FrameLayout(this).apply { visibility = View.GONE }
+        scrim = View(this).apply { setBackgroundColor(0xB0050A0C.toInt()); setOnClickListener { onScrim() } }
+        uiLayer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        root.addView(uiLayer, FrameLayout.LayoutParams(-1, -1))
+
         eng.listener = { k, d -> kb.post { if (k >= 1000) kb.setMouse(k, d) else kb.setKey(k, d) } }
         eng.moveListener = { x, y -> kb.moveDot(x, y) }
+        eng.cursorListener = { x, y, on -> cursor.set(x, y, on) }
 
         rp = WL(-1, -1, WL.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; alpha = .8f
         }
         wm.addView(root, rp)
-        buildDock()
+        buildBall()
         updateScreen()
+        instance = this
         setMode(0)
+        refreshViews()
     }
 
-    private fun buildDock() {
-        fab = TextView(this).apply {
-            text = "S"; gravity = Gravity.CENTER; textSize = 18f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(DARK); elevation = dp(6).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(0xF2EDEEF0.toInt()); setStroke(dp(2), 0xFF9AA0A8.toInt())
-            }
+    override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
+        when (i?.action) {
+            ACT_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACT_GAME -> ui.postDelayed({ if (mode != 2) setMode(1) }, 1200)
         }
-        menu = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; visibility = View.GONE
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat(); setColor(0xF2D9DCE0.toInt()); setStroke(dp(1), 0xFF9AA0A8.toInt())
-            }
-        }
-        fun item(t: String, a: () -> Unit) = TextView(this).apply {
-            text = t; textSize = 14f; setTextColor(DARK)
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            setOnClickListener { a(); toggleMenu() }
-        }
-        menu.addView(item("▶  Mode Game  (tombol `)") { setMode(1) })
-        menu.addView(item("✎  Edit tombol") { setMode(2) })
-        menu.addView(item("＋  Tambah tombol") { setMode(2); editor.addMode() })
-        menu.addView(item("●  Rekam makro") { setMode(2); editor.recMode() })
-        menu.addView(item("✓  Simpan & selesai") { editor.finish(); Store.save(this); setMode(0) })
-        menu.addView(item("⚙  Tweaks") {
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        })
-        menu.addView(item("⏻  Keluar") { stopSelf() })
+        return START_NOT_STICKY
+    }
 
-        dock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        dock.addView(fab, LinearLayout.LayoutParams(dp(48), dp(48)))
-        dock.addView(menu, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
-        fp = WL(-2, -2, WL.TYPE_APPLICATION_OVERLAY, WL.FLAG_NOT_FOCUSABLE or WL.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = dp(8); y = dp(80) }
-        wm.addView(dock, fp)
+    override fun onDestroy() {
+        instance = null
+        ui.removeCallbacksAndMessages(null)
+        try { eng.releaseAll() } catch (_: Throwable) {}
+        Svc.onChange = null
+        try { wm.removeView(root) } catch (_: Exception) {}
+        try { wm.removeView(ball) } catch (_: Exception) {}
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); updateScreen() }
+
+    // ------------------------------------------------------------------ bola S
+    private fun buildBall() {
+        ball = TextView(this).apply {
+            text = "S"; gravity = Gravity.CENTER; textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+            elevation = dp(6).toFloat()
+        }
+        fp = WL(dp(46), dp(46), WL.TYPE_APPLICATION_OVERLAY, WL.FLAG_NOT_FOCUSABLE or WL.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = dp(10); y = dp(70) }
+        wm.addView(ball, fp)
+        styleBall()
 
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
-        fab.setOnTouchListener { _, e ->
+        ball.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = fp.x; oy = fp.y; moved = false }
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.rawX; sy = e.rawY; ox = fp.x; oy = fp.y; moved = false
+                    ball.animate().scaleX(.92f).scaleY(.92f).setDuration(90).start()
+                }
                 MotionEvent.ACTION_MOVE -> {
                     if (abs(e.rawX - sx) > dp(6) || abs(e.rawY - sy) > dp(6)) moved = true
-                    if (moved) { fp.x = ox + (e.rawX - sx).toInt(); fp.y = oy + (e.rawY - sy).toInt(); wm.updateViewLayout(dock, fp) }
+                    if (moved) {
+                        fp.x = ox + (e.rawX - sx).toInt(); fp.y = oy + (e.rawY - sy).toInt()
+                        try { wm.updateViewLayout(ball, fp) } catch (_: Exception) {}
+                    }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) toggleMenu()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ball.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                    if (e.action == MotionEvent.ACTION_UP && !moved) openUi()
+                }
             }
             true
         }
     }
 
-    private fun toggleMenu() {
-        if (menu.visibility == View.VISIBLE) {
-            menu.animate().alpha(0f).scaleY(.6f).setDuration(150).withEndAction { menu.visibility = View.GONE }.start()
-        } else {
-            menu.visibility = View.VISIBLE; menu.pivotY = 0f
-            menu.alpha = 0f; menu.scaleX = .8f; menu.scaleY = .6f
-            menu.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260)
-                .setInterpolator(OvershootInterpolator(1.1f)).start()
-        }
+    private fun styleBall() {
+        if (!::ball.isInitialized) return
+        val a = accent()
+        ball.background = oval(0xEE101A1D.toInt(), a, dp(2))
+        ball.setTextColor(a)
+        ball.alpha = if (mode == 1) .95f else .75f
     }
 
-    private fun setMode(m: Int) {
-        mode = m
+    // ------------------------------------------------------------------ mode
+    private fun applyFlags() {
         var f = WL.FLAG_LAYOUT_IN_SCREEN or WL.FLAG_LAYOUT_NO_LIMITS
-        if (m == 0) f = f or WL.FLAG_NOT_FOCUSABLE or WL.FLAG_NOT_TOUCHABLE
-        if (m == 1) f = f or WL.FLAG_NOT_TOUCHABLE
+        if (pickHidden) f = f or WL.FLAG_NOT_FOCUSABLE or WL.FLAG_NOT_TOUCHABLE
+        else {
+            if (mode == 0) f = f or WL.FLAG_NOT_FOCUSABLE or WL.FLAG_NOT_TOUCHABLE
+            if (mode == 1) f = f or WL.FLAG_NOT_TOUCHABLE
+        }
         rp.flags = f
-        wm.updateViewLayout(root, rp)
-        editor.visibility = if (m == 2) View.VISIBLE else View.GONE
-        kb.visibility = if (m == 1 && p.showOverlay) View.VISIBLE else View.GONE
+        try { wm.updateViewLayout(root, rp) } catch (_: Exception) {}
+    }
+
+    fun setMode(m: Int) {
+        if (m == mode) return
+        mode = m
+        applyFlags()
+        uiLayer.visibility = if (m == 2) View.VISIBLE else View.GONE
+        if (m != 2) clearUi()
+        ball.visibility = if (m == 2) View.GONE else View.VISIBLE
         if (m == 1) {
             root.requestFocus()
-            root.postDelayed({ root.requestPointerCapture() }, 250)
-        } else { root.releasePointerCapture(); eng.releaseAll() }
-        fab.text = when (m) { 1 -> "▶"; 2 -> "✎"; else -> "S" }
+            root.postDelayed({ if (mode == 1) root.requestPointerCapture() }, 250)
+        } else {
+            root.releasePointerCapture(); eng.releaseAll()
+        }
+        refreshViews()
     }
 
     private fun updateScreen() {
         val m = DisplayMetrics()
         @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
-        eng.sw = maxOf(m.widthPixels, m.heightPixels); eng.sh = minOf(m.widthPixels, m.heightPixels)
+        eng.sw = max(m.widthPixels, m.heightPixels); eng.sh = min(m.widthPixels, m.heightPixels)
         try { Svc.service?.setScreen(eng.sw, eng.sh) } catch (_: Exception) {}
     }
 
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); updateScreen() }
+    // ------------------------------------------------------------------ menu / panel / editor
+    private fun openUi() {
+        if (mode == 2) return
+        setMode(2)
+        makeRadial()
+        scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(220).start()
+    }
 
-    override fun onDestroy() {
-        eng.releaseAll(); Svc.onChange = null
-        try { wm.removeView(root); wm.removeView(dock) } catch (_: Exception) {}
-        super.onDestroy()
+    private fun clearUi() {
+        uiLayer.removeAllViews(); uiLayer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        scrim.visibility = View.VISIBLE
+        radial = null; panel = null; editor = null; panelKind = -1
+    }
+
+    private fun makeRadial() {
+        radial?.let { uiLayer.removeView(it) }
+        val r = RadialMenu(this, accent(), { onMenuPick(it) }, { setMode(1) })
+        radial = r
+        uiLayer.addView(r, FrameLayout.LayoutParams(-1, -1))
+        r.open()
+    }
+
+    private fun onMenuPick(i: Int) {
+        if (i == 0) openEditor() else openPanel(i, true)
+    }
+
+    private fun openPanel(kind: Int, animate: Boolean) {
+        radial?.visibility = View.GONE
+        panel?.let { uiLayer.removeView(it) }
+        panelKind = kind
+        val w = resources.displayMetrics.widthPixels / 2
+        val pn = SidePanel(this, accent(), Panels.title(kind)) { closePanel() }
+        Panels.build(kind, this, pn.body)
+        uiLayer.addView(pn, FrameLayout.LayoutParams(w, -1, Gravity.END))
+        panel = pn
+        if (animate) {
+            pn.translationX = w.toFloat()
+            pn.animate().translationX(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    private fun closePanel() {
+        val pn = panel ?: return
+        panel = null; panelKind = -1
+        try {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(pn.windowToken, 0)
+        } catch (_: Throwable) {}
+        root.requestFocus()
+        pn.animate().translationX(pn.width.toFloat()).setDuration(220).withEndAction { uiLayer.removeView(pn) }.start()
+        makeRadial()
+        save()
+    }
+
+    private fun onScrim() { if (panel != null) closePanel() }
+
+    private fun openEditor() {
+        radial?.let { uiLayer.removeView(it) }; radial = null
+        scrim.visibility = View.GONE
+        val ed = EditorLayer(this, this) { closeEditor() }
+        editor = ed
+        uiLayer.addView(ed, FrameLayout.LayoutParams(-1, -1))
+        ed.alpha = 0f; ed.animate().alpha(1f).setDuration(220).start()
+    }
+
+    private fun closeEditor() {
+        editor?.let { uiLayer.removeView(it) }; editor = null
+        scrim.visibility = View.VISIBLE
+        makeRadial()
+    }
+
+    private fun backUi() {
+        if (panel != null) closePanel() else if (editor == null) setMode(1)
     }
 }

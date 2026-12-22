@@ -3,6 +3,7 @@ package com.saan.mousepro
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -12,17 +13,26 @@ class Engine(ctx: Context, val p: Profile) {
     var sw = 2400; var sh = 1080
     var listener: ((Int, Boolean) -> Unit)? = null
     var moveListener: ((Float, Float) -> Unit)? = null
-    var mouseSpeed: Float = 1.5f
-    var cursorSize: Float = 1f
-    var cursorStyle: Int = 0
-    var cursorColor: Int = 0xFF1DE9A6.toInt()
+    /** (x, y) ternormalisasi 0..1, tampil */
+    var cursorListener: ((Float, Float, Boolean) -> Unit)? = null
+
+    var cursorMode = false; private set
 
     private val h = Handler(Looper.getMainLooper())
     private val held = HashSet<Int>()
     private val pid = IdentityHashMap<KeyMap, Int>()
+    private val reps = IdentityHashMap<KeyMap, Runnable>()
     private val used = HashSet<Int>()
     private var analogOn = false; private var camOn = false
-    private var cx = 0f; private var cy = 0f; private var sx = 0f; private var sy = 0f
+    private var cx = 0f; private var cy = 0f
+
+    // posisi kursor bebas
+    private var px = .5f; private var py = .5f; private var curId = -1
+
+    // polling rate mouse: gerakan dikumpulkan lalu dilepas sesuai Hz
+    private var ax = 0f; private var ay = 0f
+    private var lastFlush = 0L; private var pending = false
+    private val flushR = Runnable { pending = false; flush() }
 
     private fun t(a: Int, id: Int, x: Float, y: Float) {
         try { Svc.service?.touch(a, id, x, y) } catch (_: Exception) {}
@@ -33,14 +43,31 @@ class Engine(ctx: Context, val p: Profile) {
         if (d) { if (!held.add(k)) return } else if (!held.remove(k)) return
         listener?.invoke(k, d)
         if (d && p.sound && k < 1000) { sound.vol = p.soundVol; sound.play() }
+        if (cursorMode && k == M_LEFT) { cursorClick(d); return }
         if (k == 51 || k == 29 || k == 47 || k == 32) { analog(); return }
         for (m in p.keys) if (m.key == k) when (m.type) {
             "HOLD" -> if (d) { val i = alloc(); pid[m] = i; t(0, i, m.x, m.y) }
                       else pid.remove(m)?.let { t(2, it, 0f, 0f); used.remove(it) }
             "TAP" -> if (d) tap(m.x, m.y)
+            "DOUBLE" -> if (d) { tap(m.x, m.y, 35); h.postDelayed({ tap(m.x, m.y, 35) }, 90) }
+            "REPEAT" -> if (d) startRepeat(m) else stopRepeat(m)
             "MACRO" -> if (d) macro(m)
         }
     }
+
+    private fun startRepeat(m: KeyMap) {
+        if (reps.containsKey(m)) return
+        val r = object : Runnable {
+            override fun run() {
+                tap(m.x, m.y, 30)
+                h.postDelayed(this, maxOf(40L, m.interval))
+            }
+        }
+        reps[m] = r
+        r.run()
+    }
+
+    private fun stopRepeat(m: KeyMap) { reps.remove(m)?.let { h.removeCallbacks(it) } }
 
     private fun analog() {
         val dx = (if (32 in held) 1 else 0) - (if (29 in held) 1 else 0)
@@ -51,9 +78,9 @@ class Engine(ctx: Context, val p: Profile) {
         t(1, 0, p.analogX + dx / l * p.analogR, p.analogY + dy / l * p.analogR * sw / sh)
     }
 
-    private fun tap(x: Float, y: Float) {
+    private fun tap(x: Float, y: Float, hold: Long = 45) {
         val id = alloc(); t(0, id, x, y)
-        h.postDelayed({ t(2, id, 0f, 0f); used.remove(id) }, 45)
+        h.postDelayed({ t(2, id, 0f, 0f); used.remove(id) }, hold)
     }
 
     private fun macro(m: KeyMap) {
@@ -68,21 +95,72 @@ class Engine(ctx: Context, val p: Profile) {
         run(0)
     }
 
+    /** Dipanggil untuk setiap event mouse (delta piksel). */
     fun mouseMove(dx: Float, dy: Float) {
         moveListener?.invoke(dx, dy)
+        ax += dx; ay += dy
+        val iv = 1000L / p.hz.coerceIn(60, 2000)
+        val now = SystemClock.uptimeMillis()
+        if (now - lastFlush >= iv) {
+            h.removeCallbacks(flushR); pending = false; flush()
+        } else if (!pending) {
+            pending = true; h.postAtTime(flushR, lastFlush + iv)
+        }
+    }
+
+    private fun flush() {
+        lastFlush = SystemClock.uptimeMillis()
+        val dx = ax; val dy = ay
+        ax = 0f; ay = 0f
+        if (dx == 0f && dy == 0f) return
+        if (cursorMode) moveCursor(dx, dy) else moveCam(dx, dy)
+    }
+
+    private fun moveCam(dx: Float, dy: Float) {
         val ads = if (M_RIGHT in held) p.adsMul else 1f
         if (!camOn) { cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true }
-        cx += sx * p.sensX * ads / sw
-        cy += sy * p.sensY * ads * (if (p.invertY) -1 else 1) / sh
+        val k = p.mouseSpeed
+        cx += dx * p.sensX * ads * k / sw
+        cy += dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
         if (abs(cx - p.camX) > p.camRange || abs(cy - p.camY) > p.camRange * sw / sh) {
             t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy)
         } else t(1, 1, cx, cy)
     }
 
+    // ---- mode kursor (untuk menu game) ----
+    fun toggleCursor() = setCursorMode(!cursorMode)
+
+    fun setCursorMode(on: Boolean) {
+        if (on == cursorMode) return
+        cursorMode = on
+        if (on) {
+            if (camOn) { t(2, 1, 0f, 0f); camOn = false }
+        } else if (curId >= 0) {
+            t(2, curId, 0f, 0f); used.remove(curId); curId = -1
+        }
+        cursorListener?.invoke(px, py, on)
+    }
+
+    private fun moveCursor(dx: Float, dy: Float) {
+        px = (px + dx * p.mouseSpeed / sw).coerceIn(0f, 1f)
+        py = (py + dy * p.mouseSpeed / sh).coerceIn(0f, 1f)
+        cursorListener?.invoke(px, py, true)
+        if (curId >= 0) t(1, curId, px, py)
+    }
+
+    private fun cursorClick(d: Boolean) {
+        if (d) { if (curId < 0) { curId = alloc(); t(0, curId, px, py) } }
+        else if (curId >= 0) { t(2, curId, 0f, 0f); used.remove(curId); curId = -1 }
+    }
+
     fun releaseAll() {
         h.removeCallbacksAndMessages(null)
+        reps.clear(); pending = false; ax = 0f; ay = 0f
         for (i in 0..12) t(2, i, 0f, 0f)
+        if (curId > 12) t(2, curId, 0f, 0f)
+        curId = -1
         held.clear(); pid.clear(); used.clear()
-        analogOn = false; camOn = false; sx = 0f; sy = 0f
+        analogOn = false; camOn = false
+        if (cursorMode) { cursorMode = false; cursorListener?.invoke(px, py, false) }
     }
 }

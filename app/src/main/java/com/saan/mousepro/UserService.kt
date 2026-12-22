@@ -37,6 +37,16 @@ class UserService : IUserService.Stub() {
     override fun destroy() { exitProcess(0) }
     override fun setScreen(w: Int, h: Int) { this.w = w; this.h = h }
 
+    override fun shell(cmd: String): String {
+        return try {
+            val pr = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))
+            val out = pr.inputStream.bufferedReader().readText()
+            val err = pr.errorStream.bufferedReader().readText()
+            pr.waitFor()
+            (out + err).trim()
+        } catch (e: Throwable) { "ERR: " + e.message }
+    }
+
     @Synchronized
     override fun touch(action: Int, id: Int, x: Float, y: Float) {
         when (action) {
