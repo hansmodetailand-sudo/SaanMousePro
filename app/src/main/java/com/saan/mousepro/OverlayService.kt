@@ -61,6 +61,7 @@ class OverlayService : Service(), Host {
     private lateinit var orient: View
     private lateinit var op: WL
     private var opening = false
+    @Volatile private var releasing = false
     private var wd: Thread? = null
     @Volatile private var beat = 0L
     private val crumbs = java.util.ArrayDeque<String>()
@@ -186,6 +187,12 @@ class OverlayService : Service(), Host {
         private var last = 0
         init { isFocusable = true; isFocusableInTouchMode = true }
 
+        override fun onPointerCaptureChange(hasCapture: Boolean) {
+            super.onPointerCaptureChange(hasCapture)
+            // tangkapan mouse hilang sendiri (mis. jendela game merebut fokus) -> ambil lagi supaya kursor HP tidak muncul
+            if (!hasCapture && mode != 0 && !releasing) postDelayed({ if (mode != 0 && !releasing) requestPointerCapture() }, 120)
+        }
+
         override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
             if (opening) return true
             if (k == p.kMenu && !(mode == 2 && editor?.isListening() == true)) {
@@ -305,6 +312,15 @@ class OverlayService : Service(), Host {
         sessionStart = android.os.SystemClock.elapsedRealtime(); liveSince = sessionStart
         ui.postDelayed(object : Runnable { override fun run() { commitPlay(); ui.postDelayed(this, 30000) } }, 30000)
         startWatchdog()
+        // penjaga: pastikan tangkapan mouse selalu aktif selama game/menu
+        ui.postDelayed(object : Runnable {
+            override fun run() {
+                if (mode != 0 && !opening && !releasing && !root.hasPointerCapture()) {
+                    if (root.hasWindowFocus()) root.requestPointerCapture() else applyFlags()
+                }
+                ui.postDelayed(this, 500)
+            }
+        }, 1000)
         updateScreen()
         instance = this
         setMode(0)
@@ -414,7 +430,13 @@ class OverlayService : Service(), Host {
 
     private fun refreshMouse() {
         eng.refreshMouse()
-        try { root.requestPointerCapture() } catch (_: Throwable) {}
+        // lepas lalu ambil lagi tangkapan mouse dengan cepat; kursor Saan kembali ke tengah
+        releasing = true
+        try { root.releasePointerCapture() } catch (_: Throwable) {}
+        ui.postDelayed({
+            releasing = false
+            if (mode != 0) { try { root.requestPointerCapture() } catch (_: Throwable) {} }
+        }, 40)
     }
 
     /** Mouse di dalam menu Saan: kursor Saan digerakkan sendiri, klik diteruskan sebagai sentuhan ke menu. */
@@ -483,7 +505,7 @@ class OverlayService : Service(), Host {
         if (m != 1 && old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
         if (m == 2) {
             // kursor Saan tetap dipakai di menu (mulai dari posisi bola S)
-            vx = (fp.x + fp.width / 2f).coerceIn(0f, eng.sw.toFloat()); vy = (fp.y + fp.height / 2f).coerceIn(0f, eng.sh.toFloat())
+            vx = eng.sw / 2f; vy = eng.sh / 2f
             vDown = false; vLast = 0
             uiCursor.set(vx / eng.sw, vy / eng.sh, true)
             uiCursor.visibility = View.VISIBLE

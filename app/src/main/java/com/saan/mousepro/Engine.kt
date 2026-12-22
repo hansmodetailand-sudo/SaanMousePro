@@ -38,7 +38,13 @@ class Engine(ctx: Context, val p: Profile) {
     private var lastFlush = 0L; private var pending = false
     private val flushR = Runnable { pending = false; flush() }
     /** Kalau mouse diam, angkat 'jari' kamera supaya tidak ada sentuhan menggantung. */
-    private val idleR = Runnable { if (camOn) { t(2, 1, 0f, 0f); camOn = false } }
+    private val idleR = Runnable {
+        // saat mouse diam: kalau titik kamera sudah jauh dari tengah, geser balik ke tengah (jari diangkat & disentuh lagi)
+        if (camOn && !cursorMode &&
+            (abs(cx - p.camX) > p.camRange * .3f || abs(cy - p.camY) > p.camRange * sw / sh * .3f)) {
+            t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy)
+        }
+    }
 
     private fun t(a: Int, id: Int, x: Float, y: Float) {
         try { Svc.service?.touch(a, id, x, y) } catch (_: Exception) {}
@@ -119,7 +125,7 @@ class Engine(ctx: Context, val p: Profile) {
         val dx = ax; val dy = ay
         ax = 0f; ay = 0f
         if (dx == 0f && dy == 0f) return
-        if (cursorMode) moveCursor(dx, dy) else moveCam(dx, dy)
+        if (cursorMode) moveCursor(dx, dy) else { moveCam(dx, dy); h.removeCallbacks(idleR); h.postDelayed(idleR, 220) }
     }
 
     private fun moveCam(dx: Float, dy: Float) {
@@ -142,6 +148,7 @@ class Engine(ctx: Context, val p: Profile) {
         if (on == cursorMode) return
         cursorMode = on
         if (on) {
+            px = .5f; py = .5f
             if (camOn) { t(2, 1, 0f, 0f); camOn = false }
         } else if (curId >= 0) {
             t(2, curId, 0f, 0f); used.remove(curId); curId = -1
