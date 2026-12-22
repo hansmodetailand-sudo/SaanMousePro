@@ -17,6 +17,9 @@ class Engine(ctx: Context, val p: Profile) {
     /** (x, y) ternormalisasi 0..1, tampil */
     var cursorListener: ((Float, Float, Boolean) -> Unit)? = null
 
+    /** Dipanggil saat klik kiri di mode kursor; true = klik sudah ditangani (tidak disuntik ke game). */
+    var clickGuard: ((Float, Float) -> Boolean)? = null
+
     var cursorMode = false; private set
 
     private val h = Handler(Looper.getMainLooper())
@@ -34,6 +37,8 @@ class Engine(ctx: Context, val p: Profile) {
     private var ax = 0f; private var ay = 0f
     private var lastFlush = 0L; private var pending = false
     private val flushR = Runnable { pending = false; flush() }
+    /** Kalau mouse diam, angkat 'jari' kamera supaya tidak ada sentuhan menggantung. */
+    private val idleR = Runnable { if (camOn) { t(2, 1, 0f, 0f); camOn = false } }
 
     private fun t(a: Int, id: Int, x: Float, y: Float) {
         try { Svc.service?.touch(a, id, x, y) } catch (_: Exception) {}
@@ -114,7 +119,7 @@ class Engine(ctx: Context, val p: Profile) {
         val dx = ax; val dy = ay
         ax = 0f; ay = 0f
         if (dx == 0f && dy == 0f) return
-        if (cursorMode) moveCursor(dx, dy) else moveCam(dx, dy)
+        if (cursorMode) moveCursor(dx, dy) else { moveCam(dx, dy); h.removeCallbacks(idleR); h.postDelayed(idleR, 150) }
     }
 
     private fun moveCam(dx: Float, dy: Float) {
@@ -152,7 +157,7 @@ class Engine(ctx: Context, val p: Profile) {
     }
 
     private fun cursorClick(d: Boolean) {
-        if (d) { if (curId < 0) { curId = alloc(); t(0, curId, px, py) } }
+        if (d) { if (curId < 0) { if (clickGuard?.invoke(px, py) == true) return; curId = alloc(); t(0, curId, px, py) } }
         else if (curId >= 0) { t(2, curId, 0f, 0f); used.remove(curId); curId = -1 }
     }
 

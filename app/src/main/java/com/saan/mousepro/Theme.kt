@@ -81,7 +81,7 @@ fun View.pressFx() {
 
 fun txt(c: Context, s: String, sp: Float = 14f, color: Int = T.TEXT, bold: Boolean = false): TextView =
     TextView(c).apply {
-        text = s; textSize = sp; setTextColor(color)
+        text = tr(s); textSize = sp; setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
@@ -93,7 +93,7 @@ fun section(c: Context, s: String, accent: Int): TextView =
 
 fun chip(c: Context, s: String, accent: Int, selected: Boolean, onClick: () -> Unit): TextView =
     TextView(c).apply {
-        text = s; textSize = 12f; gravity = Gravity.CENTER; isSingleLine = true
+        text = tr(s); textSize = 12f; gravity = Gravity.CENTER; isSingleLine = true
         setTextColor(if (selected) T.BG else T.TEXT)
         typeface = Typeface.DEFAULT_BOLD
         background = rounded(if (selected) accent else T.SURF2, c.dpf(10f), if (selected) accent else T.LINE, c.dp(1))
@@ -116,7 +116,7 @@ fun actionButton(c: Context, s: String, accent: Int, filled: Boolean = true, dan
                  onClick: () -> Unit): TextView =
     TextView(c).apply {
         val col = if (danger) T.DANGER else accent
-        text = s; textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+        text = tr(s); textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
         setTextColor(if (filled) T.BG else col)
         background = rounded(if (filled) col else col.withAlpha(28), c.dpf(12f), col, c.dp(1))
         setPadding(c.dp(12), 0, c.dp(12), 0)
@@ -216,10 +216,22 @@ fun textField(c: Context, hint: String, value: String): EditText = EditText(c).a
     setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(8))
 }
 
-/** Gambar pointer custom (PNG) dari penyimpanan aplikasi, di-cache. */
+/** Gambar pointer: bawaan (assets) dan PNG buatan pengguna, di-cache. */
 object Assets {
     private var bmp: Bitmap? = null
     private var ver = -1
+    private val built = arrayOfNulls<Bitmap>(3)
+    private val files = arrayOf("ptr_black.png", "ptr_purple.png", "ptr_red.png")
+    /** tinggi panah (px) pada tiap gambar bawaan 32x32 */
+    val arrowH = floatArrayOf(21f, 27f, 21f)
+
+    fun builtin(c: Context, i: Int): Bitmap? {
+        if (i !in 0..2) return null
+        built[i]?.let { return it }
+        built[i] = try { c.applicationContext.assets.open(files[i]).use { BitmapFactory.decodeStream(it) } } catch (e: Throwable) { null }
+        return built[i]
+    }
+
     fun pointer(c: Context, p: Profile): Bitmap? {
         if (ver == p.pointerVer && bmp != null) return bmp
         ver = p.pointerVer
@@ -231,35 +243,34 @@ object Assets {
 
 /** Menggambar bentuk pointer & bidik. */
 object Art {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
     private val path = Path()
 
-    /** style: 0 panah, 1 bulat, 2 titik, 3 silang, 4 gambar. size dalam px. */
-    fun pointer(c: Canvas, ctx: Context, p: Profile, x: Float, y: Float, size: Float) {
+    /** Gambar pointer style tertentu. 0-2 gambar bawaan, 3 panah warna, 4 bulat, 5 titik, 6 silang, 7 gambar sendiri. */
+    fun pointerStyle(c: Canvas, ctx: Context, p: Profile, style: Int, x: Float, y: Float, size: Float) {
         val col = Palette.ptr[p.pointerColor.coerceIn(0, 4)]
         val sw = size * .09f
-        when (p.pointerStyle) {
-            0 -> {
-                path.reset()
-                path.moveTo(x, y); path.lineTo(x, y + size); path.lineTo(x + size * .27f, y + size * .76f)
-                path.lineTo(x + size * .47f, y + size * 1.18f); path.lineTo(x + size * .62f, y + size * 1.11f)
-                path.lineTo(x + size * .42f, y + size * .69f); path.lineTo(x + size * .78f, y + size * .69f)
-                path.close()
-                paint.style = Paint.Style.FILL; paint.color = col; c.drawPath(path, paint)
-                paint.style = Paint.Style.STROKE; paint.strokeWidth = sw * .6f; paint.color = 0xFF000000.toInt()
-                c.drawPath(path, paint)
+        paint.pathEffect = null
+        when (style) {
+            0, 1, 2 -> {
+                val b = Assets.builtin(ctx, style)
+                if (b != null) {
+                    val k = size * 1.05f / Assets.arrowH[style]
+                    c.drawBitmap(b, null, RectF(x, y, x + b.width * k, y + b.height * k), paint)
+                } else drawVectorArrow(c, x, y, size, col, sw)
             }
-            1 -> {
+            3 -> drawVectorArrow(c, x, y, size, col, sw)
+            4 -> {
                 paint.style = Paint.Style.STROKE; paint.strokeWidth = sw; paint.color = col
                 c.drawCircle(x, y, size * .5f, paint)
                 paint.style = Paint.Style.FILL; c.drawCircle(x, y, sw * .8f, paint)
             }
-            2 -> {
+            5 -> {
                 paint.style = Paint.Style.FILL; paint.color = col; c.drawCircle(x, y, size * .22f, paint)
                 paint.style = Paint.Style.STROKE; paint.strokeWidth = sw * .5f; paint.color = 0xFF000000.toInt()
                 c.drawCircle(x, y, size * .22f, paint)
             }
-            3 -> {
+            6 -> {
                 paint.style = Paint.Style.STROKE; paint.strokeWidth = sw; paint.color = col
                 paint.strokeCap = Paint.Cap.ROUND
                 c.drawLine(x - size * .5f, y, x + size * .5f, y, paint)
@@ -271,12 +282,24 @@ object Art {
                 if (b != null) {
                     val k = size * 1.4f / maxOf(b.width, b.height)
                     c.drawBitmap(b, null, RectF(x, y, x + b.width * k, y + b.height * k), paint)
-                } else {
-                    paint.style = Paint.Style.FILL; paint.color = col; c.drawCircle(x, y, size * .3f, paint)
-                }
+                } else drawVectorArrow(c, x, y, size, col, sw)
             }
         }
     }
+
+    private fun drawVectorArrow(c: Canvas, x: Float, y: Float, size: Float, col: Int, sw: Float) {
+        path.reset()
+        path.moveTo(x, y); path.lineTo(x, y + size); path.lineTo(x + size * .27f, y + size * .76f)
+        path.lineTo(x + size * .47f, y + size * 1.18f); path.lineTo(x + size * .62f, y + size * 1.11f)
+        path.lineTo(x + size * .42f, y + size * .69f); path.lineTo(x + size * .78f, y + size * .69f)
+        path.close()
+        paint.style = Paint.Style.FILL; paint.color = col; c.drawPath(path, paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = sw * .6f; paint.color = 0xFF000000.toInt()
+        c.drawPath(path, paint)
+    }
+
+    fun pointer(c: Canvas, ctx: Context, p: Profile, x: Float, y: Float, size: Float) =
+        pointerStyle(c, ctx, p, p.ptrStyle, x, y, size)
 
     /** Bidik virtual. style: 0 lingkaran, 1 titik. */
     fun cross(c: Canvas, p: Profile, x: Float, y: Float, sizePx: Float) {
@@ -409,5 +432,26 @@ class PreviewView(c: Context, private val p: Profile, private val cross: Boolean
             val s = 28f * d * p.pointerSize
             Art.pointer(c, context, p, width / 2f - s * .3f, height / 2f - s * .5f, s)
         }
+    }
+}
+
+/** Satu kotak pilihan bentuk pointer. */
+class PointerCell(c: Context, private val p: Profile, private val style: Int, private val sel: Boolean,
+                  private val accent: Int, onPick: () -> Unit) : View(c) {
+    private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    init {
+        background = rounded(if (sel) accent.withAlpha(40) else 0xFF0A1012.toInt(), c.dpf(10f),
+            if (sel) accent else T.LINE, c.dp(if (sel) 2 else 1))
+        setOnClickListener { onPick() }; pressFx()
+    }
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
+        val d = resources.displayMetrics.density
+        if (style == 7 && Assets.pointer(context, p) == null) {
+            tp.color = T.SUB; tp.textSize = 11f * d
+            c.drawText("+ PNG", width / 2f, height / 2f + 4f * d, tp); return
+        }
+        val s = 20f * d
+        Art.pointerStyle(c, context, p, style, width / 2f - s * .3f, height / 2f - s * .5f, s)
     }
 }

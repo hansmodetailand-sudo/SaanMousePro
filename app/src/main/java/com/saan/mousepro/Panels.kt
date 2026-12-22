@@ -273,13 +273,24 @@ object Panels {
         val styleHolder = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         fun styles() {
             styleHolder.removeAllViews()
-            styleHolder.addView(chipRow(c, a, listOf("Panah", "Bulat", "Titik", "Silang", "Gambar"), p.pointerStyle) { i ->
-                if (i == 4 && Assets.pointer(c, p) == null) { h.pickPointerImage(); return@chipRow }
-                p.pointerStyle = i; h.save(); h.refreshViews(); pv.invalidate(); styles()
-            })
+            for (r in 0..1) {
+                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+                for (k in 0..3) {
+                    val i = r * 4 + k
+                    row.addView(PointerCell(c, p, i, i == p.ptrStyle, a) {
+                        if (i == 7 && Assets.pointer(c, p) == null) { h.pickPointerImage(); return@PointerCell }
+                        p.ptrStyle = i; h.save(); h.refreshViews(); pv.invalidate(); styles()
+                    }, LinearLayout.LayoutParams(0, c.dp(58), 1f).apply {
+                        if (k > 0) leftMargin = c.dp(6); if (r > 0) topMargin = c.dp(6)
+                    })
+                }
+                styleHolder.addView(row)
+            }
         }
         styles()
         body.addView(styleHolder)
+        body.addView(txt(c, "Hitam = bawaan. Warna di bawah hanya berlaku untuk bentuk panah warna, bulat, titik, dan silang.",
+            11f, T.SUB).apply { setPadding(0, c.dp(6), 0, 0) })
         body.addView(actionButton(c, "Impor gambar PNG sendiri…", a, false) { h.pickPointerImage() },
             LinearLayout.LayoutParams(-1, c.dp(40)).apply { topMargin = c.dp(8) })
         pv = PreviewView(c, p, false)
@@ -305,7 +316,13 @@ object Panels {
         })
         body.addView(txt(c, "Hz makin tinggi = gerakan makin halus. 125 Hz terasa lebih patah-patah, 1000 Hz paling halus.",
             11f, T.SUB).apply { setPadding(0, c.dp(8), 0, 0) })
-        body.addView(txt(c, "Alt kiri = mode kursor (pointer bebas untuk menekan menu game).", 11f, T.SUB)
+        body.addView(section(c, "ARAH MOUSE", a))
+        body.addView(chipRow(c, a, listOf("Normal", "90°", "180°", "270°"), p.mouseRot) { i ->
+            p.mouseRot = i; h.save(); h.reopenPanel()
+        })
+        body.addView(txt(c, "Kalau gerakan mouse terbalik atau miring di Android kamu, pilih sudut yang pas.",
+            11f, T.SUB).apply { setPadding(0, c.dp(6), 0, 0) })
+        body.addView(txt(c, "Alt kiri = mode kursor (pointer bebas untuk menekan menu game). Tombol ` = buka/tutup menu Saan.", 11f, T.SUB)
             .apply { setPadding(0, c.dp(6), 0, c.dp(8)) })
     }
 
@@ -473,12 +490,16 @@ object Panels {
             @Suppress("DEPRECATION")
             ((c.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.refreshRate).toInt()
         } catch (e: Throwable) { 60 }
-        body.addView(toggleRow(c, a, "FPS PC", "Tampilkan angka FPS di pojok kiri bawah", p.fpsOn) {
+        body.addView(toggleRow(c, a, "FPS PC", "Tampilkan angka FPS di pojok layar", p.fpsOn) {
             p.fpsOn = it; h.save(); h.refreshViews()
         })
         body.addView(View(c).apply { setBackgroundColor(T.LINE) }, LinearLayout.LayoutParams(-1, 1))
         body.addView(toggleRow(c, a, "FPS palsu (tampilan saja)", "Angka berganti 180–220, bukan FPS sebenarnya", p.fpsFake) {
             p.fpsFake = it; h.save(); h.refreshViews()
+        })
+        body.addView(section(c, "POSISI", a))
+        body.addView(chipRow(c, a, listOf("Kiri bawah", "Kanan bawah", "Kiri atas", "Kanan atas"), p.fpsPos) { i ->
+            p.fpsPos = i; h.save(); h.refreshViews(); h.reopenPanel()
         })
         body.addView(section(c, "ATUR FPS PALSU", a))
         body.addView(sliderRow(c, a, "FPS tertinggi", 60f, 500f, p.fpsMax.toFloat(), { "${it.toInt()}" }, {

@@ -275,10 +275,10 @@ class MainActivity : Activity() {
     }
 
     private fun confirmRemove(pkg: String, name: String) {
-        AlertDialog.Builder(this).setTitle("Hapus game?")
+        AlertDialog.Builder(this).setTitle(tr("Hapus game?"))
             .setMessage("$name akan dihapus dari daftar (aplikasinya tidak ikut terhapus).")
-            .setPositiveButton("Hapus") { _, _ -> p.games.remove(pkg); Store.save(this); renderGames() }
-            .setNegativeButton("Batal", null).show()
+            .setPositiveButton(tr("Hapus")) { _, _ -> p.games.remove(pkg); Store.save(this); renderGames() }
+            .setNegativeButton(tr("Batal"), null).show()
     }
 
     private fun showAddGame() {
@@ -389,11 +389,11 @@ class MainActivity : Activity() {
         left.addView(txt(this, "Saan Mouse Pro v2.0", 12f, T.SUB))
         left.addView(actionButton(this, "Ubah nama", accent, false) {
             val et = textField(this, "Nama", p.userName)
-            AlertDialog.Builder(this).setTitle("Ubah nama").setView(et)
-                .setPositiveButton("Simpan") { _, _ ->
+            AlertDialog.Builder(this).setTitle(tr("Ubah nama")).setView(et)
+                .setPositiveButton(tr("Simpan")) { _, _ ->
                     val v = et.text.toString().trim()
                     if (v.isNotEmpty()) { p.userName = v; Store.save(this); recreate() }
-                }.setNegativeButton("Batal", null).show()
+                }.setNegativeButton(tr("Batal"), null).show()
         }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(16) })
         root.addView(left, LinearLayout.LayoutParams(dp(210), -2))
 
@@ -434,26 +434,63 @@ class MainActivity : Activity() {
     }
 
     // ---- Halaman 3: Pengaturan
+    private var timeTv: TextView? = null
+    private val tick = object : Runnable {
+        override fun run() {
+            timeTv?.text = tr("Sesi ini") + "   " + fmtTime(OverlayService.sessionMs()) + "\n" +
+                tr("Total") + "   " + fmtTime(OverlayService.totalMs(p))
+            timeTv?.postDelayed(this, 1000)
+        }
+    }
+
+    private fun fmtTime(ms: Long): String {
+        val s = ms / 1000
+        return "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60)
+    }
+
+    private fun link(label: String, value: String, url: String): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, dp(10))
+        addView(txt(this@MainActivity, label, 12f, T.SUB))
+        addView(txt(this@MainActivity, value, 15f, accent, true).apply {
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+        })
+        isClickable = true; pressFx()
+        setOnClickListener {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Throwable) { toast("Gagal: " + (e.message ?: "tidak bisa membuka link")) }
+        }
+    }
+
     private fun settingsPage(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(dp(24), dp(20), dp(24), dp(20))
         }
         fun save() = Store.save(this)
         val a = card()
-        a.addView(txt(this, "KAMERA & MOUSE", 11f, accent, true).apply { letterSpacing = .14f })
-        a.addView(sliderRow(this, accent, "Sensi X", .2f, 3f, p.sensX, { "%.2f".format(it) }, { p.sensX = it }, ::save))
-        a.addView(sliderRow(this, accent, "Sensi Y", .2f, 3f, p.sensY, { "%.2f".format(it) }, { p.sensY = it }, ::save))
-        a.addView(sliderRow(this, accent, "Pengali saat scope", .2f, 1.5f, p.adsMul, { "%.2f".format(it) }, { p.adsMul = it }, ::save))
-        a.addView(sliderRow(this, accent, "Jangkauan kamera", .05f, .3f, p.camRange, { "%.2f".format(it) }, { p.camRange = it }, ::save))
-        a.addView(sliderRow(this, accent, "Radius analog WASD", .04f, .2f, p.analogR, { "%.2f".format(it) }, { p.analogR = it }, ::save))
-        a.addView(toggleRow(this, accent, "Balik sumbu Y", null, p.invertY) { p.invertY = it; save() })
+        a.addView(txt(this, "WAKTU BERMAIN", 11f, accent, true).apply { letterSpacing = .14f })
+        timeTv = txt(this, "", 17f, T.TEXT, true).apply { setPadding(0, dp(8), 0, dp(4)); setLineSpacing(0f, 1.15f) }
+        a.addView(timeTv)
+        a.addView(txt(this, "BAHASA", 11f, accent, true).apply { letterSpacing = .14f; setPadding(0, dp(16), 0, dp(6)) })
+        a.addView(chipRow(this, accent, listOf("Indonesia", "English"), p.lang) { i ->
+            if (i != p.lang) {
+                p.lang = i; Lang.en = i == 1; save(); recreate()
+            }
+        })
+        a.addView(View(this).apply { setBackgroundColor(T.LINE) },
+            LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(14) })
+        a.addView(txt(this, "Developer", 12f, T.SUB).apply { setPadding(0, dp(10), 0, 0) })
+        a.addView(txt(this, "Saan", 15f, T.TEXT, true).apply { setPadding(0, 0, 0, dp(4)) })
+        a.addView(link("Saluran WhatsApp", "Saluran WhatsApp Saan",
+            "https://whatsapp.com/channel/0029Vb9WU9tFi8xVgKMvAV1s"))
+        a.addView(link("TikTok", "tiktok.com/@saaaan__01", "https://www.tiktok.com/@saaaan__01"))
+
         val b = card()
         b.addView(txt(this, "SUARA & TAMPILAN", 11f, accent, true).apply { letterSpacing = .14f })
         b.addView(toggleRow(this, accent, "Suara keyboard", null, p.sound) { p.sound = it; save() })
         b.addView(sliderRow(this, accent, "Volume suara", 0f, 1f, p.soundVol, { "%.2f".format(it) }, { p.soundVol = it }, ::save))
         b.addView(txt(this, "Overlay keyboard, sensitivitas, FPS, dan lainnya diatur langsung di dalam game: ketuk bola S.",
             12f, T.SUB).apply { setPadding(0, dp(10), 0, 0) })
-        b.addView(txt(this, "Tips: tombol ` (di bawah Esc) untuk jeda/lanjut. Alt kiri = mode kursor untuk menu game.",
+        b.addView(txt(this, "Tips: tombol ` (di bawah Esc) = buka/tutup menu Saan. Alt kiri = mode kursor untuk menu game.",
             12f, T.SUB).apply { setPadding(0, dp(14), 0, 0) })
         root.addView(a, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(16) })
@@ -461,7 +498,7 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ status
-    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+    private fun toast(t: String) = Toast.makeText(this, tr(t), Toast.LENGTH_SHORT).show()
 
     private fun refresh() {
         val st = statusTv ?: return
@@ -474,10 +511,10 @@ class MainActivity : Activity() {
             }
         } catch (_: Throwable) { "tidak tersedia" }
         val ov = if (Settings.canDrawOverlays(this)) "aktif ✓" else "belum aktif"
-        st.text = "Shizuku: $sh\nOverlay: $ov"
-        svcTv?.text = "Layanan Saan: " + if (OverlayService.instance != null) "berjalan ✓" else "berhenti"
+        st.text = "Shizuku: ${tr(sh)}\nOverlay: ${tr(ov)}"
+        svcTv?.text = tr("Layanan Saan: ") + tr(if (OverlayService.instance != null) "berjalan ✓" else "berhenti")
         val log = Crash.read(this)
-        crashTv?.text = if (log == null) "Log kesalahan: tidak ada" else "LOG KESALAHAN TERAKHIR:\n" + log.take(700)
+        crashTv?.text = if (log == null) tr("Log kesalahan: tidak ada") else tr("LOG KESALAHAN TERAKHIR:\n") + log.take(1200)
         if (::crashBtns.isInitialized) crashBtns.visibility = if (log == null) View.GONE else View.VISIBLE
     }
 
@@ -495,7 +532,7 @@ class MainActivity : Activity() {
         } catch (_: Throwable) {}
         fun set(tv: TextView?, on: Boolean) {
             tv ?: return
-            tv.text = if (on) "Tersambung" else "Tidak tersambung"
+            tv.text = tr(if (on) "Tersambung" else "Tidak tersambung")
             tv.setTextColor(if (on) accent else T.SUB)
             ((tv.parent as? LinearLayout)?.findViewWithTag<IconView>("ic"))?.let { it.color = if (on) accent else T.SUB; it.invalidate() }
         }
@@ -514,9 +551,11 @@ class MainActivity : Activity() {
         try { Svc.onChange = { runOnUiThread { refresh() } }; Svc.bind(this) } catch (_: Throwable) {}
         if (Palette.accent(p) != accent) { build(); return }
         refresh(); updateChips()
+        timeTv?.removeCallbacks(tick); timeTv?.post(tick)
     }
 
     override fun onPause() {
+        timeTv?.removeCallbacks(tick)
         try { (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputL) } catch (_: Throwable) {}
         super.onPause()
     }

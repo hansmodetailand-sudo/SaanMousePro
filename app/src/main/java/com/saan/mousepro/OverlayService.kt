@@ -30,6 +30,15 @@ class OverlayService : Service(), Host {
         const val ACT_STOP = "com.saan.mousepro.STOP"
         const val ACT_GAME = "com.saan.mousepro.GAME"
         @Volatile var gamePkg: String? = null
+        @Volatile var sessionStart = 0L
+        @Volatile var liveSince = 0L
+
+        /** Lama layanan berjalan sejak dinyalakan (ms). */
+        fun sessionMs(): Long = if (instance != null && sessionStart > 0)
+            android.os.SystemClock.elapsedRealtime() - sessionStart else 0L
+        /** Total waktu bermain tersimpan + sesi yang sedang berjalan. */
+        fun totalMs(p: Profile): Long = p.playMs + if (instance != null && liveSince > 0)
+            android.os.SystemClock.elapsedRealtime() - liveSince else 0L
     }
 
     private lateinit var wm: WindowManager
@@ -45,6 +54,12 @@ class OverlayService : Service(), Host {
     private lateinit var ball: TextView
     private lateinit var rp: WL
     private lateinit var fp: WL
+    private lateinit var orient: View
+    private lateinit var op: WL
+    private var opening = false
+    private var wd: Thread? = null
+    @Volatile private var beat = 0L
+    private val crumbs = java.util.ArrayDeque<String>()
     private var radial: RadialMenu? = null
     private var panel: SidePanel? = null
     private var panelKind = -1
@@ -63,14 +78,66 @@ class OverlayService : Service(), Host {
     override fun ctx(): Context = this
     override fun accent(): Int = Palette.accent(p)
     override fun save() { Store.save(this) }
-    override fun toast(s: String) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show() }
+    override fun toast(s: String) { Toast.makeText(this, tr(s), Toast.LENGTH_SHORT).show() }
     override fun applyScreen() { updateScreen() }
 
     override fun refreshViews() {
         cross.invalidate(); cursor.invalidate()
         fpsV.configure(p.fpsOn, p.fpsFake)
+        placeFps()
         layoutKb()
         styleBall()
+    }
+
+    /** FPS menempel di pojok layar HP. */
+    private fun placeFps() {
+        if (!::fpsV.isInitialized) return
+        val lp = fpsV.layoutParams as FrameLayout.LayoutParams
+        val m = dp(2)
+        lp.gravity = when (p.fpsPos) {
+            1 -> Gravity.BOTTOM or Gravity.END
+            2 -> Gravity.TOP or Gravity.START
+            3 -> Gravity.TOP or Gravity.END
+            else -> Gravity.BOTTOM or Gravity.START
+        }
+        lp.setMargins(m, m, m, m)
+        fpsV.layoutParams = lp
+    }
+
+    private fun crumb(s: String) {
+        synchronized(crumbs) {
+            crumbs.addLast(android.os.SystemClock.uptimeMillis().toString() + " " + s)
+            while (crumbs.size > 25) crumbs.removeFirst()
+        }
+    }
+
+    /** Pengawas: kalau thread utama macet >2,5 detik, tulis jejaknya ke log (Akun Saya). */
+    private fun startWatchdog() {
+        beat = android.os.SystemClock.uptimeMillis()
+        val main = Looper.getMainLooper().thread
+        wd = Thread {
+            var reported = false
+            try {
+                while (!Thread.currentThread().isInterrupted) {
+                    ui.post { beat = android.os.SystemClock.uptimeMillis() }
+                    Thread.sleep(700)
+                    val lag = android.os.SystemClock.uptimeMillis() - beat
+                    if (lag > 2500 && !reported) {
+                        reported = true
+                        val sb = StringBuilder("MACET ${lag} ms (mode=$mode)\n")
+                        synchronized(crumbs) { crumbs.forEach { sb.append(it).append('\n') } }
+                        sb.append("--- thread utama ---\n")
+                        main.stackTrace.take(25).forEach { sb.append("  at ").append(it).append('\n') }
+                        Crash.text(this@OverlayService, sb.toString())
+                    } else if (lag < 1000) reported = false
+                }
+            } catch (_: InterruptedException) {}
+        }.apply { isDaemon = true; start() }
+    }
+
+    private fun commitPlay() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (liveSince > 0) { p.playMs += now - liveSince; liveSince = now; Store.save(this) }
     }
 
     /** Ukuran, posisi, warna, dan bentuk overlay keyboard sesuai Profile. */
@@ -120,7 +187,11 @@ class OverlayService : Service(), Host {
         init { isFocusable = true; isFocusableInTouchMode = true }
 
         override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
-            if (k == KeyEvent.KEYCODE_GRAVE) { setMode(if (mode == 1) 0 else 1); return true }
+            if (opening) return true
+            if (k == KeyEvent.KEYCODE_GRAVE && !(mode == 2 && editor?.isListening() == true)) {
+                if (mode == 1) openUi() else if (mode == 2) setMode(1)
+                return true
+            }
             if (mode == 2) {
                 if (k == KeyEvent.KEYCODE_ESCAPE) { backUi(); return true }
                 editor?.onKey(k); return true
@@ -144,13 +215,19 @@ class OverlayService : Service(), Host {
 
         override fun onCapturedPointerEvent(e: MotionEvent): Boolean {
             if (mode != 1) return false
+            if (opening) return true
             if (e.actionMasked == MotionEvent.ACTION_SCROLL) {
                 val c = if (e.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0) M_WUP else M_WDN
                 eng.key(c, true); eng.key(c, false)
             } else {
                 var dx = e.x; var dy = e.y
                 for (i in 0 until e.historySize) { dx += e.getHistoricalX(i); dy += e.getHistoricalY(i) }
-                if (dx != 0f || dy != 0f) eng.mouseMove(dx, dy)
+                if (dx != 0f || dy != 0f) when (p.mouseRot) {
+                    1 -> eng.mouseMove(-dy, dx)
+                    2 -> eng.mouseMove(-dx, -dy)
+                    3 -> eng.mouseMove(dy, -dx)
+                    else -> eng.mouseMove(dx, dy)
+                }
             }
             val b = e.buttonState
             btn(b, last, MotionEvent.BUTTON_PRIMARY, M_LEFT)
@@ -198,8 +275,8 @@ class OverlayService : Service(), Host {
         cross = CrosshairView(this, p); root.addView(cross, FrameLayout.LayoutParams(-1, -1))
         cursor = CursorView(this, p); root.addView(cursor, FrameLayout.LayoutParams(-1, -1))
         fpsV = FpsView(this, p)
-        root.addView(fpsV, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START)
-            .apply { setMargins(dp(14), 0, 0, dp(14)) })
+        root.addView(fpsV, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
+        placeFps()
         uiLayer = FrameLayout(this).apply { visibility = View.GONE }
         scrim = View(this).apply { setBackgroundColor(0xB0050A0C.toInt()) }
         setupScrimTouch()
@@ -209,12 +286,21 @@ class OverlayService : Service(), Host {
         eng.listener = { k, d -> kb.post { if (k >= 1000) kb.setMouse(k, d) else kb.setKey(k, d) } }
         eng.moveListener = { x, y -> kb.moveDot(x, y) }
         eng.cursorListener = { x, y, on -> cursor.set(x, y, on) }
+        eng.clickGuard = { x, y -> clickOnBall(x, y) }
 
         rp = WL(-1, -1, WL.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; alpha = .8f
         }
         wm.addView(root, rp)
+        orient = View(this)
+        op = WL(1, 1, WL.TYPE_APPLICATION_OVERLAY,
+            WL.FLAG_NOT_FOCUSABLE or WL.FLAG_NOT_TOUCHABLE or WL.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
+            .apply { gravity = Gravity.TOP or Gravity.START }
+        try { wm.addView(orient, op) } catch (_: Exception) {}
         buildBall()
+        sessionStart = android.os.SystemClock.elapsedRealtime(); liveSince = sessionStart
+        ui.postDelayed(object : Runnable { override fun run() { commitPlay(); ui.postDelayed(this, 30000) } }, 30000)
+        startWatchdog()
         updateScreen()
         instance = this
         setMode(0)
@@ -233,12 +319,15 @@ class OverlayService : Service(), Host {
     }
 
     override fun onDestroy() {
+        commitPlay(); liveSince = 0L; sessionStart = 0L
         instance = null
+        wd?.interrupt()
         ui.removeCallbacksAndMessages(null)
         try { eng.releaseAll() } catch (_: Throwable) {}
         Svc.onChange = null
         try { wm.removeView(root) } catch (_: Exception) {}
         try { wm.removeView(ball) } catch (_: Exception) {}
+        try { wm.removeView(orient) } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -271,7 +360,7 @@ class OverlayService : Service(), Host {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     ball.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
-                    if (e.action == MotionEvent.ACTION_UP && !moved) openUi()
+                    if (e.action == MotionEvent.ACTION_UP && !moved) { crumb("bola diketuk"); ui.post { openUi() } }
                 }
             }
             true
@@ -298,6 +387,26 @@ class OverlayService : Service(), Host {
         try { wm.updateViewLayout(root, rp) } catch (_: Exception) {}
     }
 
+    /** Paksa landscape selama game/menu aktif, supaya mouse tidak terbalik. */
+    private fun applyOrientation() {
+        if (!::op.isInitialized) return
+        op.screenOrientation = if (mode == 0) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+        try { wm.updateViewLayout(orient, op) } catch (_: Exception) {}
+    }
+
+    /** Klik kiri mouse di mode kursor tepat di bola S = buka menu. */
+    private fun clickOnBall(nx: Float, ny: Float): Boolean {
+        if (mode != 1 || !::ball.isInitialized) return false
+        val x = nx * eng.sw; val y = ny * eng.sh
+        val pad = dp(8)
+        if (x >= fp.x - pad && x <= fp.x + fp.width + pad && y >= fp.y - pad && y <= fp.y + fp.height + pad) {
+            ui.post { openUi() }
+            return true
+        }
+        return false
+    }
+
     fun setMode(m: Int) {
         if (m == mode) return
         val old = mode
@@ -308,6 +417,7 @@ class OverlayService : Service(), Host {
             if (old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
         }
         applyFlags()
+        applyOrientation()
         uiLayer.visibility = if (m == 2) View.VISIBLE else View.GONE
         if (m != 2) clearUi()
         ball.visibility = if (m == 2) View.GONE else View.VISIBLE
@@ -328,16 +438,28 @@ class OverlayService : Service(), Host {
 
     // ------------------------------------------------------------------ menu / panel / editor
     private fun openUi() {
-        if (mode == 2) return
-        try {
-            setMode(2)
-            makeRadial()
-            scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(220).start()
-        } catch (e: Throwable) {
-            Crash.note(this, "openUi", e)
-            toast("Menu gagal dibuka: " + (e.message ?: e.javaClass.simpleName))
-            setMode(1)
-        }
+        if (mode == 2 || opening) return
+        opening = true
+        crumb("openUi: mulai")
+        // 1) lepas semua sentuhan buatan & tangkapan mouse dulu
+        try { root.releasePointerCapture() } catch (_: Throwable) {}
+        try { eng.releaseAll() } catch (_: Throwable) {}
+        crumb("openUi: sentuhan dilepas")
+        // 2) beri waktu sebentar supaya game menerima 'angkat jari', baru ganti jendela
+        ui.postDelayed({
+            opening = false
+            try {
+                setMode(2)
+                crumb("openUi: mode 2 aktif")
+                makeRadial()
+                scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(220).start()
+                crumb("openUi: selesai")
+            } catch (e: Throwable) {
+                Crash.note(this, "openUi", e)
+                toast("Menu gagal dibuka: " + (e.message ?: e.javaClass.simpleName))
+                setMode(1)
+            }
+        }, 120)
     }
 
     private fun clearUi() {

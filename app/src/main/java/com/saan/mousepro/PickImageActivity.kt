@@ -43,7 +43,7 @@ class PickImageActivity : Activity() {
                     val out = Bitmap.createScaledBitmap(bmp, maxOf(1, (bmp.width * sc).toInt()), maxOf(1, (bmp.height * sc).toInt()), true)
                     FileOutputStream(File(filesDir, "pointer.png")).use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     val p = Store.get(this)
-                    p.pointerStyle = 4; p.pointerVer++
+                    p.ptrStyle = 7; p.pointerVer++
                     Store.save(this)
                 }
             } catch (e: Throwable) {

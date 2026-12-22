@@ -177,7 +177,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         }
     }
 
-    private fun sizeOf(o: Any) = if (o is KeyMap) o.size else 1f
+    private fun sizeOf(o: Any) = 1f
 
     private fun closePopup() {
         val s = sel
@@ -199,6 +199,40 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             checkpoint(); s.key = k; listening = false
             h.save(); showPopup(); updateHint(); canvas.invalidate()
         }
+    }
+
+    private var swallowUp = false
+    fun isListening() = listening
+
+    /** Saat menunggu tombol: klik mouse (kiri/kanan/tengah) ikut dipakai sebagai tombol. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        val mouse = (e.source and android.view.InputDevice.SOURCE_MOUSE) == android.view.InputDevice.SOURCE_MOUSE
+        if (mouse) {
+            if (swallowUp) {
+                if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swallowUp = false
+                return true
+            }
+            if (listening && sel is KeyMap && e.actionMasked == MotionEvent.ACTION_DOWN) {
+                val b = e.buttonState
+                val code = when {
+                    b and MotionEvent.BUTTON_SECONDARY != 0 -> M_RIGHT
+                    b and MotionEvent.BUTTON_TERTIARY != 0 -> M_MID
+                    else -> M_LEFT
+                }
+                swallowUp = true
+                onKey(code)
+                return true
+            }
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (listening && sel is KeyMap && e.actionMasked == MotionEvent.ACTION_SCROLL) {
+            onKey(if (e.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0) M_WUP else M_WDN)
+            return true
+        }
+        return super.dispatchGenericMotionEvent(e)
     }
 
     // ------------------------------------------------------------------ popup
@@ -251,7 +285,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private fun keyPopup(k: KeyMap) {
         val c = context
         if (listening) {
-            popup.addView(txt(c, "Tekan tombol keyboard sekarang…\n(atau pilih tombol mouse di bawah)", 12f, Color.WHITE, true).apply {
+            popup.addView(txt(c, "Tekan tombol keyboard sekarang…\n(atau klik / putar roda mouse)", 12f, Color.WHITE, true).apply {
                 background = rounded(a.withAlpha(60), dpf(10f), a, dp(1))
                 setPadding(dp(10), dp(8), dp(10), dp(8))
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -260,20 +294,6 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         popup.addView(actionButton(c, if (listening) "Menunggu tombol…" else "Ubah tombol keyboard  [${label(k.key)}]", a, !listening) {
             listening = true; showPopup(); updateHint()
         }, LinearLayout.LayoutParams(-1, dp(40)))
-        val mk = listOf("Kiri" to M_LEFT, "Kanan" to M_RIGHT, "Tengah" to M_MID)
-        val wk = listOf("Roda ↑" to M_WUP, "Roda ↓" to M_WDN)
-        fun mrow(items: List<Pair<String, Int>>): LinearLayout {
-            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-            items.forEachIndexed { i, (n, code) ->
-                row.addView(chip(c, "Mouse $n".replace("Mouse Roda", "Roda"), a, k.key == code) {
-                    checkpoint(); k.key = code; listening = false; h.save(); showPopup(); updateHint(); canvas.invalidate()
-                }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { if (i > 0) leftMargin = dp(6) })
-            }
-            return row
-        }
-        popup.addView(mrow(mk), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        popup.addView(mrow(wk), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-
         if (k.type == "MACRO") {
             popup.addView(section(c, "MAKRO", a))
             popup.addView(txt(c, "${k.macro.size} langkah tersimpan", 12f, T.SUB))
@@ -297,7 +317,6 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             if (k.type == "REPEAT") {
                 popup.addView(slider("Jeda ulang", 30f, 400f, k.interval.toFloat(), { "${it.toInt()} ms" }) { k.interval = it.toLong() })
             }
-            popup.addView(slider("Ukuran tombol", .6f, 2f, k.size, { "%.1f×".format(it) }) { k.size = it })
         }
         popup.addView(actionButton(c, "Hapus tombol ini", a, false, danger = true) {
             checkpoint(); p.keys.remove(k); sel = null; listening = false
@@ -309,7 +328,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         val r = rec
         val t = when {
             r != null -> "Rekam makro: ketuk layar berurutan (${r.macro.size} langkah), lalu tekan ✓"
-            listening -> "Tekan tombol keyboard / pilih tombol mouse…"
+            listening -> "Tekan tombol keyboard, klik mouse, atau putar roda…"
             deleteMode -> "Mode hapus: ketuk tombol yang ingin dihapus. Tekan ✕ lagi untuk keluar"
             else -> "Seret = pindah  •  Ketuk = atur  •  ＋ = tambah  •  ✕ = hapus  •  ✓ = selesai"
         }
