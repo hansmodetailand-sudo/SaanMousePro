@@ -39,12 +39,11 @@ class Engine(ctx: Context, val p: Profile) {
     private var framePending = false
     private var lastFlushNanos = 0L
     private val frameCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            val minInterval = 1_000_000_000L / p.hz.coerceIn(60, 2000)
-            if (lastFlushNanos != 0L && frameTimeNanos - lastFlushNanos < minInterval) {
-                Choreographer.getInstance().postFrameCallback(this)
-                return
-            }
+    override fun doFrame(frameTimeNanos: Long) {
+        framePending = false
+        lastFlushNanos = frameTimeNanos
+        flush()
+    }
             framePending = false
             lastFlushNanos = frameTimeNanos
             flush()
@@ -141,14 +140,23 @@ class Engine(ctx: Context, val p: Profile) {
             moveCursor(dx, dy)
         } else {
             moveCam(dx, dy)
-            h.removeCallbacks(idleR)
-            h.postDelayed(idleR, 220)
         }
     }
 
     /** Jangkauan 'jari' kamera. Dibuat lebar supaya jarang perlu dikembalikan ke tengah (itu yang terasa macet). */
-    private fun effH() = minOf(p.camRange * 1.8f, p.camX - .45f, .97f - p.camX).coerceAtLeast(.05f)
-    private fun effV() = minOf(effH() * sw / sh, p.camY - .06f, .94f - p.camY).coerceAtLeast(.05f)
+    private fun effH() =
+    minOf(
+        p.camRange * 1.8f,
+        p.camX - .02f,
+        .98f - p.camX
+    ).coerceAtLeast(.02f)
+
+private fun effV() =
+    minOf(
+        effH() * sw / sh,
+        p.camY - .02f,
+        .98f - p.camY
+    ).coerceAtLeast(.02f)
 
     /** Tombol refresh ditahan: angkat 'jari' kamera. */
     fun pauseCamera() {
