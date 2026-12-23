@@ -47,7 +47,9 @@ class KeySound(private val ctx: Context) {
         if (id !in loaded) return
         // kurva volume: bagian tengah slider dibuat lebih keras
         val g = Math.pow(v.coerceIn(0f, 1f).toDouble(), 0.55).toFloat()
-        sp.play(id, g, g, 1, 0, 0.98f + Random.nextFloat() * 0.04f)
+        val rate = 0.98f + Random.nextFloat() * 0.04f
+        sp.play(id, g, g, 1, 0, rate)
+        sp.play(id, g, g, 1, 0, rate)   // dua lapis = lebih keras supaya tidak tenggelam oleh suara game
     }
 
     private fun noise(n: Int, decay: Float, amp: Float, out: FloatArray, at: Int = 0) {

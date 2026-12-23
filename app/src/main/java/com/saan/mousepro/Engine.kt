@@ -40,7 +40,7 @@ class Engine(ctx: Context, val p: Profile) {
     /** Kalau mouse diam, angkat 'jari' kamera supaya tidak ada sentuhan menggantung. */
     private val idleR = Runnable {
         // saat mouse diam: kalau titik kamera sudah jauh dari tengah, geser balik ke tengah (jari diangkat & disentuh lagi)
-        if (camOn && !cursorMode && (abs(cx - p.camX) > effH() * .5f || abs(cy - p.camY) > effV() * .5f)) {
+        if (camOn && !cursorMode && (abs(cx - p.camX) > effH() * .3f || abs(cy - p.camY) > effV() * .3f)) {
             t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy)
         }
     }
@@ -159,15 +159,27 @@ class Engine(ctx: Context, val p: Profile) {
         // keluar jangkauan: jari diangkat lalu disentuh lagi di sisi seberang (bukan di tengah),
         // supaya gerakan searah bisa lanjut jauh sebelum perlu dikembalikan lagi
         val eh = effH(); val ev = effV()
-        var over = false
-        if (cx - p.camX > eh) { cx = p.camX - eh * .8f; over = true } else if (cx - p.camX < -eh) { cx = p.camX + eh * .8f; over = true }
-        if (cy - p.camY > ev) { cy = p.camY - ev * .8f; over = true } else if (cy - p.camY < -ev) { cy = p.camY + ev * .8f; over = true }
-        if (over) {
-            // jari baru mulai sedikit 'sebelum' titik tujuan lalu langsung bergerak, jadi gerakan di flush ini tidak hilang
-            // dan game langsung melihat gerak (tidak ada jeda macet saat mouse digeser cepat)
+        var rx = cx - p.camX; var ry = cy - p.camY
+        if (abs(rx) > eh || abs(ry) > ev) {
+            // 1) geser dulu sampai batas supaya gerakan terakhir tidak hilang, 2) angkat, 3) sentuh lagi di sisi seberang
+            //    dan langsung lanjutkan sisa gerakan (tanpa jeda)
+            var bx = rx; var by = ry
+            var nsx = rx; var nsy = ry; var nx = rx; var ny = ry
+            if (abs(rx) > eh) {
+                val sg = if (rx > 0) 1f else -1f
+                val over = (abs(rx) - eh).coerceAtMost(eh * .6f)
+                bx = sg * eh; nsx = -sg * eh * .8f; nx = nsx + sg * over
+            }
+            if (abs(ry) > ev) {
+                val sg = if (ry > 0) 1f else -1f
+                val over = (abs(ry) - ev).coerceAtMost(ev * .6f)
+                by = sg * ev; nsy = -sg * ev * .8f; ny = nsy + sg * over
+            }
+            t(1, 1, p.camX + bx, p.camY + by)
             t(2, 1, 0f, 0f)
-            val sx = (cx - ddx).coerceIn(.07f, .93f); val sy = (cy - ddy).coerceIn(.14f, .84f)
-            t(0, 1, sx, sy); t(1, 1, cx, cy)
+            t(0, 1, p.camX + nsx, p.camY + nsy)
+            t(1, 1, p.camX + nx, p.camY + ny)
+            cx = p.camX + nx; cy = p.camY + ny
         } else t(1, 1, cx, cy)
     }
 

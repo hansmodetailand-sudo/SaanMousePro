@@ -215,5 +215,5 @@ object Crash {
 
 
 /** Jangkauan (setengah lebar) 'jari' kamera, dibuat lebar supaya jarang dikembalikan ke tengah. */
-fun Profile.camH(): Float = minOf(.45f, camX - .45f, .92f - camX).coerceAtLeast(.03f)
-fun Profile.camV(ratio: Float): Float = minOf(camH() * ratio, camY - .14f, .84f - camY).coerceAtLeast(.03f)
+fun Profile.camH(): Float = minOf(.10f, camX - .45f, .92f - camX).coerceAtLeast(.03f)
+fun Profile.camV(ratio: Float): Float = minOf(.14f, camY - .14f, .84f - camY).coerceAtLeast(.03f)

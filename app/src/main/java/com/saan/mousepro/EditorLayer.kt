@@ -451,7 +451,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             for (o in allNodes()) {
                 val q = pos(o)
                 val dist = hypot(q.x * width - x, q.y * height - y)
-                if (dist < maxOf(28f, 24f * sizeOf(o)) * d && dist < bd) { bd = dist; best = o }
+                if (dist < maxOf(24f, 18f * sizeOf(o)) * d && dist < bd) { bd = dist; best = o }
             }
             return best
         }
@@ -525,7 +525,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
 
             for (o in allNodes()) {
                 val q = pos(o); val cx = q.x * width; val cy = q.y * height
-                val r = 24 * d * sizeOf(o)
+                val r = 18 * d * sizeOf(o)
                 val isSel = sel === o
                 if (isSel) {
                     paint.style = Paint.Style.STROKE; paint.strokeWidth = 3 * d; paint.color = a.withAlpha(110)
@@ -540,7 +540,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 c.drawCircle(cx, cy, r, paint)
                 paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.typeface = Typeface.DEFAULT_BOLD
                 val name = when { o == "WASD" -> "WASD"; o == "CAM" -> "CAM"; else -> label(km!!.key) }
-                paint.textSize = (if (name.length > 3) 10f else 13f) * d * maxOf(.8f, sizeOf(o))
+                paint.textSize = (if (name.length > 3) 8f else 11f) * d * maxOf(.8f, sizeOf(o))
                 c.drawText(name, cx, cy - (paint.ascent() + paint.descent()) / 2, paint)
                 val badge = when (km?.type) { "REPEAT" -> "↻"; "DOUBLE" -> "2×"; "MACRO" -> "M"; else -> null }
                 if (badge != null) {
@@ -560,8 +560,8 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         private fun drawNodeBtns(c: Canvas) {
             val o = sel ?: return
             if (panelOpen) return
-            val q = pos(o); val cx = q.x * width; val cy = q.y * height; val r = 24 * d
-            val s = 10 * d
+            val q = pos(o); val cx = q.x * width; val cy = q.y * height; val r = 18 * d
+            val s = 8 * d
             if (o is KeyMap) {
                 val x = cx - r * .75f; val y = cy - r * .85f
                 paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
@@ -594,7 +594,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         private fun drawCamWidget(c: Canvas) {
             val q = pos("CAM")
             val nodeX = q.x * width; val nodeY = q.y * height
-            val r = 24 * d
+            val r = 18 * d
             val colW = 32 * d
             for (i in 0..1) {
                 val mid = if (i == 0) nodeX - r - 6 * d - colW / 2 else nodeX + r + 6 * d + colW / 2
