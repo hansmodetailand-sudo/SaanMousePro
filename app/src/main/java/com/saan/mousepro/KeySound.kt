@@ -3,23 +3,88 @@ package com.saan.mousepro
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import java.io.File
+import java.io.RandomAccessFile
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.random.Random
 
-class KeySound(ctx: Context) {
+/** 6 suara keyboard buatan sendiri (disintesis di kode, tidak butuh file suara). */
+class KeySound(private val ctx: Context) {
+    companion object {
+        val names = listOf("Mekanik biru", "Thock dalam", "Lembut", "Klik tajam", "Pop", "Mesin tik")
+        private const val RATE = 22050
+    }
+
     var vol = 0.8f
-    private val ids = ArrayList<Int>()
+    var type = 0
+    private val ids = arrayOfNulls<Int>(6)
+    private val loaded = HashSet<Int>()
     private val sp = SoundPool.Builder().setMaxStreams(10).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
 
     init {
-        for (n in listOf("thock1", "thock2", "thock3", "thock4")) {
-            val r = ctx.resources.getIdentifier(n, "raw", ctx.packageName)
-            if (r != 0) ids += sp.load(ctx, r, 1)
+        sp.setOnLoadCompleteListener { _, id, st -> if (st == 0) loaded.add(id) }
+        Thread {
+            for (i in 0 until 6) try {
+                val f = File(ctx.cacheDir, "ks$i.wav")
+                writeWav(f, synth(i))
+                ids[i] = sp.load(f.absolutePath, 1)
+            } catch (_: Throwable) {}
+        }.start()
+    }
+
+    fun play() = playType(type, vol)
+
+    fun playType(t: Int, v: Float) {
+        val id = ids.getOrNull(t.coerceIn(0, 5)) ?: return
+        if (id !in loaded) return
+        sp.play(id, v, v, 1, 0, 0.97f + Random.nextFloat() * 0.06f)
+    }
+
+    private fun noise(n: Int, decay: Float, amp: Float, out: FloatArray, at: Int = 0) {
+        for (i in 0 until n) if (at + i < out.size) out[at + i] += (Random.nextFloat() * 2 - 1) * amp * exp(-i / decay)
+    }
+
+    private fun tone(freq: Float, decay: Float, amp: Float, out: FloatArray, at: Int = 0, glide: Float = 0f) {
+        var ph = 0.0
+        for (i in 0 until out.size - at) {
+            val f = freq * (1f + glide * exp(-i / (decay * .3f)))
+            ph += 2 * PI * f / RATE
+            val e = exp(-i / decay)
+            if (e < .002f) break
+            out[at + i] += (sin(ph) * amp * e).toFloat()
         }
     }
-    fun play() {
-        if (ids.isEmpty()) return
-        sp.play(ids.random(), vol, vol, 1, 0, 0.95f + Random.nextFloat() * 0.1f)
+
+    private fun synth(t: Int): ShortArray {
+        val b = FloatArray((RATE * .16f).toInt())
+        when (t) {
+            0 -> { noise(160, 40f, .55f, b); tone(2300f, 500f, .6f, b); tone(1150f, 700f, .25f, b) }
+            1 -> { tone(170f, 900f, .9f, b); tone(340f, 500f, .3f, b); noise(120, 30f, .3f, b) }
+            2 -> { tone(620f, 600f, .6f, b); tone(310f, 800f, .3f, b); noise(80, 25f, .1f, b) }
+            3 -> { noise(70, 14f, .9f, b); tone(4200f, 220f, .45f, b) }
+            4 -> { tone(430f, 700f, .8f, b, 0, 1.2f); noise(60, 20f, .12f, b) }
+            else -> { noise(120, 30f, .6f, b); tone(1800f, 350f, .4f, b)
+                      noise(140, 35f, .5f, b, (RATE * .035f).toInt()); tone(950f, 400f, .35f, b, (RATE * .035f).toInt()) }
+        }
+        return ShortArray(b.size) { (b[it].coerceIn(-1f, 1f) * 30000).toInt().toShort() }
+    }
+
+    private fun writeWav(f: File, pcm: ShortArray) {
+        RandomAccessFile(f, "rw").use { r ->
+            r.setLength(0)
+            val dataLen = pcm.size * 2
+            fun i32(v: Int) { r.write(byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte())) }
+            fun i16(v: Int) { r.write(byteArrayOf(v.toByte(), (v shr 8).toByte())) }
+            r.writeBytes("RIFF"); i32(36 + dataLen); r.writeBytes("WAVEfmt "); i32(16)
+            i16(1); i16(1); i32(RATE); i32(RATE * 2); i16(2); i16(16)
+            r.writeBytes("data"); i32(dataLen)
+            val bb = ByteArray(dataLen)
+            for (i in pcm.indices) { bb[i * 2] = pcm[i].toInt().toByte(); bb[i * 2 + 1] = (pcm[i].toInt() shr 8).toByte() }
+            r.write(bb)
+        }
     }
 }

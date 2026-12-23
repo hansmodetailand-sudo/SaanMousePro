@@ -32,30 +32,42 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private val popupScroll: MaxHeightScroll
     private val popup = LinearLayout(ctx)
     private val gear: TextView
+    private val initial: String = gson.toJson(p.snapshot(""))
     private val camBtns = ArrayList<Pair<RectF, () -> Unit>>()
 
     init {
         addView(canvas, LayoutParams(-1, -1))
 
         // tombol pengaturan di atas (buka panel samping)
-        gear = TextView(ctx).apply {
-            text = "⚙"; textSize = 22f; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = oval(0xFF000000.toInt(), 0x99FFFFFF.toInt(), dp(1))
-            setOnClickListener { onGear() }; pressFx()
+        // bar atas: kotak panjang hitam pekat — undo, batal (X), selesai (✓), pengaturan (⚙)
+        val topBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(0xFF000000.toInt(), dpf(2f), 0xAAFFFFFF.toInt(), dp(1))
         }
-        addView(gear, LayoutParams(dp(46), dp(46), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(12) })
+        fun barBtn(g: String, color: Int, click: () -> Unit): TextView = TextView(ctx).apply {
+            text = g; textSize = 22f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(color); setOnClickListener { click() }; pressFx()
+        }
+        topBar.addView(barBtn("↶", Color.WHITE) { undo() }, LinearLayout.LayoutParams(0, -1, 1f))
+        topBar.addView(View(ctx).apply { setBackgroundColor(0x55FFFFFF) }, LinearLayout.LayoutParams(1, -1))
+        topBar.addView(barBtn("✕", T.DANGER) { cancelAll() }, LinearLayout.LayoutParams(0, -1, 1f))
+        topBar.addView(View(ctx).apply { setBackgroundColor(0x55FFFFFF) }, LinearLayout.LayoutParams(1, -1))
+        topBar.addView(barBtn("✓", 0xFF3DDC84.toInt()) { ok() }, LinearLayout.LayoutParams(0, -1, 1f))
+        topBar.addView(View(ctx).apply { setBackgroundColor(0x55FFFFFF) }, LinearLayout.LayoutParams(1, -1))
+        gear = barBtn("⚙", Color.WHITE) { onGear() }
+        topBar.addView(gear, LinearLayout.LayoutParams(0, -1, 1f))
+        addView(topBar, LayoutParams(dp(300), dp(46), Gravity.TOP or Gravity.START).apply { topMargin = dp(8); leftMargin = dp(10) })
 
         hint = txt(context, "", 12f, Color.WHITE).apply {
             gravity = Gravity.CENTER
-            background = rounded(0xE6000000.toInt(), dpf(12f), 0x55FFFFFF, dp(1))
+            background = rounded(0xFF000000.toInt(), dpf(2f), 0x55FFFFFF, dp(1))
             setPadding(dp(12), dp(5), dp(12), dp(5))
         }
-        addView(hint, LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(12) })
+        addView(hint, LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(60); leftMargin = dp(10) })
 
         // ---- panel samping (kotak panjang hitam pekat)
         panel.orientation = LinearLayout.VERTICAL
-        panel.background = rounded(0xFF000000.toInt(), dpf(16f), 0x80FFFFFF.toInt(), dp(1))
+        panel.background = rounded(0xFF000000.toInt(), dpf(2f), 0xAAFFFFFF.toInt(), dp(1))
         popup.orientation = LinearLayout.VERTICAL
         popup.setPadding(dp(14), dp(10), dp(14), dp(8))
         val maxH = (ctx.resources.displayMetrics.heightPixels * .98f).toInt()
@@ -64,17 +76,17 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(6), dp(10), dp(10)) }
         foot.addView(TextView(ctx).apply {
             text = tr("Urungkan"); textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); background = rounded(0xFF141414.toInt(), dpf(10f), 0x55FFFFFF, dp(1))
+            setTextColor(Color.WHITE); background = rounded(0xFF141414.toInt(), dpf(2f), 0x55FFFFFF, dp(1))
             setOnClickListener { undo() }; pressFx()
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
         foot.addView(TextView(ctx).apply {
             text = tr("SIMPAN"); textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); background = rounded(a, dpf(10f))
+            setTextColor(Color.WHITE); background = rounded(a, dpf(2f))
             setOnClickListener { ok() }; pressFx()
         }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(8) })
         panel.addView(foot, LinearLayout.LayoutParams(-1, -2))
         panel.visibility = GONE
-        addView(panel, LayoutParams(dp(270), -1, Gravity.END).apply { topMargin = dp(8); bottomMargin = dp(8); rightMargin = dp(8) })
+        addView(panel, LayoutParams(dp(270), -1, Gravity.END))
         updateHint(); showPopup()
     }
 
@@ -83,17 +95,25 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
 
     // ------------------------------------------------------------------ aksi
     private fun onGear() {
-        when {
-            rec != null -> ok()
-            deleteMode -> toggleDelete()
-            else -> { panelOpen = !panelOpen; if (!panelOpen) sel = null; showPopup(); updateHint(); canvas.invalidate() }
-        }
+        if (rec != null) return
+        if (deleteMode) { deleteMode = false; panelOpen = true }
+        else panelOpen = !panelOpen
+        lastShown = false
+        showPopup(); updateHint(); canvas.invalidate()
+    }
+
+    /** X = batal: kembalikan semua perubahan sejak editor dibuka. */
+    private fun cancelAll() {
+        try { p.applyConfig(gson.fromJson(initial, Config::class.java)) } catch (_: Throwable) {}
+        rec = null; sel = null; listening = false; lt = 0
+        h.save(); onDone()
     }
 
     private fun toggleDelete() {
         if (rec != null) return
         deleteMode = !deleteMode
         if (deleteMode) { sel = null; panelOpen = false }
+        lastShown = false
         showPopup(); updateHint(); canvas.invalidate()
     }
 
@@ -129,7 +149,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         val k = KeyMap(-1, type, .5f + ((n % 5) - 2) * .03f, .5f + ((n % 3) - 1) * .04f)
         p.keys.add(k)
         deleteMode = false
-        sel = k; listening = true
+        sel = k; listening = true; panelOpen = true
         showPopup(); updateHint(); canvas.invalidate()
     }
 
@@ -169,7 +189,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         val s = sel
         if (listening && lt != 0) {
             if (k >= 1000) { h.toast("Tombol ini hanya bisa keyboard"); return }
-            else p.kRefresh = k
+            else if (lt == 5) p.kCursor = k else p.kRefresh = k
             listening = false; lt = 0
             h.save(); showPopup(); updateHint()
         } else if (listening && s is KeyMap) {
@@ -227,14 +247,9 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private fun showPopup() {
         popup.removeAllViews()
         val s = sel
-        gear.text = when { rec != null -> "✓"; deleteMode -> "✕"; else -> "⚙" }
-        gear.setTextColor(if (deleteMode) T.DANGER else Color.WHITE)
-        if (rec != null || deleteMode) { panel.visibility = GONE; gear.visibility = VISIBLE; return }
-        if (s == null && !panelOpen) { panel.visibility = GONE; gear.visibility = VISIBLE; return }
-        panel.visibility = VISIBLE; gear.visibility = GONE
-        val node = if (s != null) pos(s) else PointF(0f, 0f)
-        (panel.layoutParams as LayoutParams).gravity = if (s != null && node.x > .55f) Gravity.START else Gravity.END
-        panel.requestLayout()
+        gear.setTextColor(if (panelOpen) a else Color.WHITE)
+        if (rec != null || deleteMode || !panelOpen) { panel.visibility = GONE; lastShown = false; return }
+        panel.visibility = VISIBLE
         if (s == null) { paletteContent(); animatePanel(); return }
 
         val title = when (s) { is KeyMap -> "TOMBOL  ${label(s.key)}"; "WASD" -> "JOYSTICK WASD"; else -> "KAMERA / LIHAT" }
@@ -242,7 +257,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         head.addView(txt(context, title, 13f, a, true).apply { letterSpacing = .1f }, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(TextView(context).apply {
             text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(T.TEXT)
-            background = oval(0xFF141414.toInt(), 0x66FFFFFF, dp(1)); setOnClickListener { closePopup() }; pressFx()
+            background = rounded(0xFF141414.toInt(), dpf(2f), 0x66FFFFFF, dp(1)); setOnClickListener { closePopup() }; pressFx()
         }, LinearLayout.LayoutParams(dp(28), dp(28)))
         popup.addView(head)
 
@@ -258,6 +273,12 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 popup.addView(txt(context, "TAHAN tombol ini di game: mouse Saan muncul di tengah layar, klik kiri = menekan tombol game seperti jari. LEPAS: kembali ke mode kamera.", 11f, T.SUB)
                     .apply { setPadding(0, dp(4), 0, dp(4)) })
                 popup.addView(section(context, "KAMERA", a))
+                if (listening && lt == 5) popup.addView(txt(context, "Tekan tombol sekarang…", 12f, Color.WHITE, true).apply {
+                    background = rounded(a.withAlpha(60), dpf(2f), a, dp(1)); setPadding(dp(10), dp(8), dp(10), dp(8))
+                }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                keyBtn("Tombol mode kamera", p.kCursor, 5)
+                popup.addView(txt(context, "Tombol ini keluar/masuk mode kamera (mouse bebas ↔ kamera).", 11f, T.SUB)
+                    .apply { setPadding(0, dp(4), 0, dp(6)) })
                 popup.addView(txt(context, "Atur sensitivitas X / Y dengan tombol panah ▲ ▼ di samping CAM.", 11f, T.SUB)
                     .apply { setPadding(0, 0, 0, dp(4)) })
                 popup.addView(slider("Akselerasi", 0f, 10f, p.accel, { "%.1f".format(it) }) { p.accel = it })
@@ -283,7 +304,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         head.addView(txt(c, "KEYMAP", 14f, Color.WHITE, true).apply { letterSpacing = .12f }, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(TextView(c).apply {
             text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = oval(0xFF141414.toInt(), 0x66FFFFFF, dp(1)); setOnClickListener { panelOpen = false; lastShown = false; showPopup(); updateHint() }; pressFx()
+            background = rounded(0xFF141414.toInt(), dpf(2f), 0x66FFFFFF, dp(1)); setOnClickListener { panelOpen = false; lastShown = false; showPopup(); updateHint() }; pressFx()
         }, LinearLayout.LayoutParams(dp(28), dp(28)))
         popup.addView(head)
         popup.addView(section(c, "TAMBAH TOMBOL", a))
@@ -296,7 +317,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 val (name, type) = comps[i]
                 row.addView(TextView(c).apply {
                     text = tr(name); textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE); background = rounded(0xFF111111.toInt(), dpf(12f), 0x55FFFFFF, dp(1))
+                    setTextColor(Color.WHITE); background = rounded(0xFF111111.toInt(), dpf(2f), 0x55FFFFFF, dp(1))
                     setOnClickListener { addNode(type) }; pressFx()
                 }, LinearLayout.LayoutParams(0, dp(64), 1f).apply { if (j > 0) leftMargin = dp(8) })
             }
@@ -501,44 +522,46 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             if (r != null) drawSteps(c, r)
         }
 
-        /** Kontrol sensitivitas di samping CAM: panah atas/bawah untuk X dan Y. */
+        /** Kontrol sensitivitas: X di kiri bola CAM, Y di kanan, kecil. Tiap ketukan 0,1. */
         private fun drawCamWidget(c: Canvas) {
             val q = pos("CAM")
             val nodeX = q.x * width; val nodeY = q.y * height
-            val colW = 58 * d; val totalW = colW * 2 + 6 * d
-            val left = if (nodeX + 40 * d + totalW < width - 8 * d) nodeX + 40 * d else nodeX - 40 * d - totalW
-            val top = (nodeY - 56 * d).coerceIn(4 * d, height - 120 * d)
-            paint.style = Paint.Style.FILL; paint.color = 0xFF000000.toInt()
-            c.drawRoundRect(RectF(left - 4 * d, top - 4 * d, left + totalW + 4 * d, top + 112 * d), 12 * d, 12 * d, paint)
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 1 * d; paint.color = 0x80FFFFFF.toInt()
-            c.drawRoundRect(RectF(left - 4 * d, top - 4 * d, left + totalW + 4 * d, top + 112 * d), 12 * d, 12 * d, paint)
+            val r = 24 * d
+            val colW = 40 * d
+            val top = (nodeY - 40 * d).coerceIn(4 * d, height - 84 * d)
             for (i in 0..1) {
-                val x0 = left + i * (colW + 6 * d); val mid = x0 + colW / 2
+                val mid = if (i == 0) nodeX - r - 8 * d - colW / 2 else nodeX + r + 8 * d + colW / 2
                 val v = if (i == 0) p.sensX else p.sensY
+                val box = RectF(mid - colW / 2, top, mid + colW / 2, top + 80 * d)
+                paint.style = Paint.Style.FILL; paint.color = 0xFF000000.toInt()
+                c.drawRect(box, paint)
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = 1 * d; paint.color = 0x99FFFFFF.toInt()
+                c.drawRect(box, paint)
                 paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.typeface = Typeface.DEFAULT_BOLD
-                paint.textSize = 11 * d; paint.textAlign = Paint.Align.CENTER
-                c.drawText(if (i == 0) "X" else "Y", mid, top + 10 * d, paint)
-                val up = RectF(mid - 20 * d, top + 14 * d, mid + 20 * d, top + 44 * d)
-                val dn = RectF(mid - 20 * d, top + 70 * d, mid + 20 * d, top + 102 * d)
+                paint.textAlign = Paint.Align.CENTER; paint.textSize = 10 * d
+                c.drawText(if (i == 0) "X" else "Y", mid, top + 11 * d, paint)
+                val up = RectF(mid - 15 * d, top + 15 * d, mid + 15 * d, top + 34 * d)
+                val dn = RectF(mid - 15 * d, top + 58 * d, mid + 15 * d, top + 77 * d)
                 for ((rc, isUp) in listOf(up to true, dn to false)) {
-                    paint.style = Paint.Style.FILL; paint.color = 0xFF141414.toInt()
-                    c.drawRoundRect(rc, 8 * d, 8 * d, paint)
-                    paint.color = Color.WHITE
-                    val ax = rc.centerX(); val ay = rc.centerY(); val s = 7 * d
+                    paint.style = Paint.Style.FILL; paint.color = 0xFF1A1A1A.toInt()
+                    c.drawRect(rc, paint)
+                    val ax = rc.centerX(); val ay = rc.centerY(); val s = 5 * d
                     val pa = Path()
                     if (isUp) { pa.moveTo(ax - s, ay + s * .5f); pa.lineTo(ax, ay - s * .6f); pa.lineTo(ax + s, ay + s * .5f) }
                     else { pa.moveTo(ax - s, ay - s * .5f); pa.lineTo(ax, ay + s * .6f); pa.lineTo(ax + s, ay - s * .5f) }
-                    paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.4f * d; paint.strokeCap = Paint.Cap.ROUND
+                    paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f * d; paint.color = Color.WHITE
+                    paint.strokeCap = Paint.Cap.ROUND
                     c.drawPath(pa, paint); paint.strokeCap = Paint.Cap.BUTT
-                    val delta = if (isUp) .05f else -.05f
+                    val delta = if (isUp) .1f else -.1f
                     camBtns.add(rc to {
                         checkpoint()
-                        if (i == 0) p.sensX = (p.sensX + delta).coerceIn(.1f, 5f) else p.sensY = (p.sensY + delta).coerceIn(.1f, 5f)
+                        val nv = { x: Float -> (Math.round((x + delta) * 10) / 10f).coerceIn(.1f, 5f) }
+                        if (i == 0) p.sensX = nv(p.sensX) else p.sensY = nv(p.sensY)
                         h.save(); invalidate()
                     })
                 }
-                paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.textSize = 13 * d; paint.typeface = Typeface.DEFAULT_BOLD
-                c.drawText("%.2f".format(v), mid, top + 61 * d - (paint.ascent() + paint.descent()) / 2 - 5 * d, paint)
+                paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.textSize = 11 * d
+                c.drawText("%.1f".format(v), mid, top + 46 * d - (paint.ascent() + paint.descent()) / 2, paint)
             }
             paint.typeface = Typeface.DEFAULT
         }

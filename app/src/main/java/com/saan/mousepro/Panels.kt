@@ -19,11 +19,11 @@ import kotlin.math.min
 /** Isi panel kanan. Nomor = urutan menu di RadialMenu. */
 object Panels {
     const val SENSI = 1; const val RES = 2; const val MOUSE = 3; const val CONFIG = 4
-    const val AIM = 5; const val OVERLAY = 6; const val THEME = 7; const val FPS = 8
+    const val AIM = 5; const val OVERLAY = 6; const val THEME = 7; const val FPS = 8; const val SOUND = 9; const val REC = 10
 
     fun title(kind: Int) = when (kind) {
         SENSI -> "SENSITIVITAS"; RES -> "RESOLUSI"; MOUSE -> "MOUSE"; CONFIG -> "KONFIGURASI KEYMAPPING"
-        AIM -> "BIDIK / CROSSHAIR"; OVERLAY -> "OVERLAY KEYBOARD"; THEME -> "TAMPILAN"; else -> "FPS PC"
+        AIM -> "BIDIK / CROSSHAIR"; OVERLAY -> "OVERLAY KEYBOARD"; THEME -> "TAMPILAN"; SOUND -> "SUARA KEYBOARD"; REC -> "REKAM LAYAR"; else -> "FPS PC"
     }
 
     fun build(kind: Int, h: Host, body: LinearLayout) {
@@ -36,6 +36,8 @@ object Panels {
             AIM -> aim(h, body)
             THEME -> theme(h, body)
             FPS -> fps(h, body)
+            SOUND -> sound(h, body)
+            REC -> record(h, body)
         }
     }
 
@@ -492,5 +494,51 @@ object Panels {
         }, { h.save(); h.reopenPanel() }))
         body.addView(txt(c, "Jika FPS palsu mati, angka yang tampil adalah FPS asli layar HP kamu (saat ini $hz Hz), " +
             "jadi HP dengan layar 60 Hz akan menampilkan sekitar 60.", 12f, T.SUB).apply { setPadding(0, c.dp(14), 0, c.dp(8)) })
+    }
+
+    // ------------------------------------------------------------------ SUARA
+    private fun sound(h: Host, body: LinearLayout) {
+        val c = h.ctx(); val p = h.prof(); val a = h.accent()
+        body.addView(toggleRow(c, a, "Suara keyboard", null, p.sound) { p.sound = it; h.save() })
+        body.addView(section(c, "PILIH SUARA", a))
+        val holder = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        fun rows() {
+            holder.removeAllViews()
+            KeySound.names.forEachIndexed { i, n ->
+                holder.addView(chip(c, "${i + 1}.  $n", a, p.soundType == i) {
+                    p.soundType = i; h.save(); h.engine().sound.playType(i, p.soundVol); rows()
+                }, LinearLayout.LayoutParams(-1, c.dp(42)).apply { topMargin = c.dp(6) })
+            }
+        }
+        rows()
+        body.addView(holder)
+        body.addView(section(c, "VOLUME SUARA", a))
+        body.addView(sliderRow(c, a, "Volume", 0f, 1f, p.soundVol, { "${(it * 100).toInt()}%" },
+            { p.soundVol = it }, { h.save(); h.engine().sound.playType(p.soundType, p.soundVol) }))
+        body.addView(txt(c, "Ketuk nama suara untuk mencoba. Suara berbunyi saat menekan tombol keyboard di game.",
+            11f, T.SUB).apply { setPadding(0, c.dp(8), 0, 0) })
+    }
+
+    // ------------------------------------------------------------------ REKAM
+    private fun record(h: Host, body: LinearLayout) {
+        val c = h.ctx(); val p = h.prof(); val a = h.accent()
+        val rs = listOf(480, 720, 1080)
+        body.addView(section(c, "RESOLUSI REKAMAN", a))
+        body.addView(chipRow(c, a, rs.map { "${it}p" }, rs.indexOf(p.recW).coerceAtLeast(0)) { p.recW = rs[it]; h.save() })
+        val bs = listOf(0, 2, 5, 10, 15, 20, 25)
+        body.addView(section(c, "BITRATE (Mbps)", a))
+        body.addView(chipRow(c, a, bs.map { if (it == 0) "Auto" else "$it" }, bs.indexOf(p.recBitrate).coerceAtLeast(0)) { p.recBitrate = bs[it]; h.save() })
+        val fs = listOf(30, 50, 60, 90)
+        body.addView(section(c, "FRAME RATE", a))
+        body.addView(chipRow(c, a, fs.map { "$it" }, fs.indexOf(p.recFps).coerceAtLeast(0)) { p.recFps = fs[it]; h.save() })
+        body.addView(section(c, "AUDIO", a))
+        body.addView(chipRow(c, a, listOf("Audio internal", "Internal + mikrofon"), p.recAudio) { p.recAudio = it; h.save() })
+        val on = h.recState() == 1
+        body.addView(actionButton(c, if (on) "BERHENTI REKAM" else "MULAI REKAM", a, !on, danger = on) {
+            if (on) h.stopRecord() else h.startRecord()
+        }, LinearLayout.LayoutParams(-1, c.dp(46)).apply { topMargin = c.dp(16) })
+        body.addView(txt(c, "Hasil disimpan di Galeri → Movies/SaanMousePro. Auto = bitrate dihitung dari resolusi & FPS. " +
+            "FPS 90 hanya efektif kalau layar HP mendukung 90 Hz. Audio internal butuh Android 10 ke atas.",
+            11f, T.SUB).apply { setPadding(0, c.dp(10), 0, 0) })
     }
 }

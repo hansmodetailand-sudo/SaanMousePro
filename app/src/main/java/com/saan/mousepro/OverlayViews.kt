@@ -36,14 +36,18 @@ interface Host {
     fun hideKeyboard(v: View)
     fun applyScreen()
     fun closePanel()
+    /** 0 = tidak merekam, 1 = sedang merekam */
+    fun recState(): Int
+    fun startRecord()
+    fun stopRecord()
 }
 
 /** Menu melingkar: tombol X di tengah, 9 menu mengelilinginya, dua tombol keluar di bawah. */
 class RadialMenu(c: Context, private val accent: Int, private val onPick: (Int) -> Unit,
                  private val onExit: () -> Unit, private val onQuit: (Boolean) -> Unit) : View(c) {
-    private val labels = listOf("KEYMAP", "SENSI", "RESOLUSI", "MOUSE", "KONFIG", "BIDIK", "OVERLAY", "TAMPILAN", "FPS")
+    private val labels = listOf("KEYMAP", "SENSI", "RESOLUSI", "MOUSE", "KONFIG", "BIDIK", "OVERLAY", "TAMPILAN", "FPS", "SUARA", "REKAM")
     private val icons = intArrayOf(Icons.KEYMAP, Icons.SENSI, Icons.RES, Icons.MOUSE, Icons.CONFIG,
-        Icons.AIM, Icons.OVR, Icons.THEME, Icons.FPS)
+        Icons.AIM, Icons.OVR, Icons.THEME, Icons.FPS, Icons.SOUND, Icons.REC)
     private var prog = 0f
     private var pressed = -2
     private var armedUntil = 0L

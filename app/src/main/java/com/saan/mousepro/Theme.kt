@@ -326,7 +326,7 @@ object Art {
 object Icons {
     const val KEYMAP = 0; const val RES = 1; const val MOUSE = 2; const val CONFIG = 3
     const val AIM = 4; const val THEME = 5; const val FPS = 6; const val SENSI = 7; const val OVR = 8
-    const val GAME = 10; const val USER = 11; const val GEAR = 12
+    const val GAME = 10; const val USER = 11; const val GEAR = 12; const val SOUND = 13; const val REC = 14
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -400,6 +400,18 @@ object Icons {
                 p.style = Paint.Style.FILL
                 c.drawCircle(cx + .22f * r, cy - .05f * r, r * .07f, p)
                 c.drawCircle(cx + .38f * r, cy + .08f * r, r * .07f, p)
+            }
+            SOUND -> {
+                val pa = Path()
+                pa.moveTo(cx - .5f * r, cy - .18f * r); pa.lineTo(cx - .25f * r, cy - .18f * r); pa.lineTo(cx + .05f * r, cy - .45f * r)
+                pa.lineTo(cx + .05f * r, cy + .45f * r); pa.lineTo(cx - .25f * r, cy + .18f * r); pa.lineTo(cx - .5f * r, cy + .18f * r); pa.close()
+                c.drawPath(pa, p)
+                c.drawArc(RectF(cx - .1f * r, cy - .3f * r, cx + .35f * r, cy + .3f * r), -50f, 100f, false, p)
+                c.drawArc(RectF(cx - .1f * r, cy - .52f * r, cx + .58f * r, cy + .52f * r), -50f, 100f, false, p)
+            }
+            REC -> {
+                c.drawCircle(cx, cy, .55f * r, p)
+                p.style = Paint.Style.FILL; c.drawCircle(cx, cy, .28f * r, p)
             }
             USER -> {
                 c.drawCircle(cx, cy - .22f * r, .22f * r, p)

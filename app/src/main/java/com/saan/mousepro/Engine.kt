@@ -53,7 +53,7 @@ class Engine(ctx: Context, val p: Profile) {
     fun key(k: Int, d: Boolean) {
         if (d) { if (!held.add(k)) return } else if (!held.remove(k)) return
         listener?.invoke(k, d)
-        if (d && p.sound && k < 1000) { sound.vol = p.soundVol; sound.play() }
+        if (d && p.sound && k < 1000) { sound.vol = p.soundVol; sound.type = p.soundType; sound.play() }
         if (cursorMode && k == M_LEFT) { cursorClick(d); return }
         if (k == 51 || k == 29 || k == 47 || k == 32) { analog(); return }
         for (m in p.keys) if (m.key == k) when (m.type) {
@@ -110,7 +110,7 @@ class Engine(ctx: Context, val p: Profile) {
     fun mouseMove(dx: Float, dy: Float) {
         moveListener?.invoke(dx, dy)
         ax += dx; ay += dy
-        val iv = maxOf(8L, 1000L / p.hz.coerceIn(60, 2000))
+        val iv = maxOf(6L, 1000L / p.hz.coerceIn(60, 2000))
         val now = SystemClock.uptimeMillis()
         if (now - lastFlush >= iv) {
             h.removeCallbacks(flushR); pending = false; flush()
@@ -125,6 +125,15 @@ class Engine(ctx: Context, val p: Profile) {
         ax = 0f; ay = 0f
         if (dx == 0f && dy == 0f) return
         if (cursorMode) moveCursor(dx, dy) else { moveCam(dx, dy); h.removeCallbacks(idleR); h.postDelayed(idleR, 220) }
+    }
+
+    /** true selama mode game (kamera aktif). */
+    @Volatile var live = false
+
+    /** Letakkan 'jari' kamera di titik tengah sebelum mouse digerakkan, supaya gerakan pertama langsung terasa mulus. */
+    fun enterCamera() {
+        if (!live || cursorMode || camOn) return
+        cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true
     }
 
     /** Jangkauan 'jari' kamera. Dibuat lebar supaya jarang perlu dikembalikan ke tengah (itu yang terasa macet). */
@@ -168,6 +177,7 @@ class Engine(ctx: Context, val p: Profile) {
             t(2, curId, 0f, 0f); used.remove(curId); curId = -1
         }
         cursorListener?.invoke(px, py, on)
+        if (!on) enterCamera()
     }
 
     private fun moveCursor(dx: Float, dy: Float) {
@@ -190,6 +200,7 @@ class Engine(ctx: Context, val p: Profile) {
         // angkat lalu langsung sentuh lagi di titik tengah kamera = refresh instan
         if (camOn) t(2, 1, 0f, 0f)
         camOn = false
+        enterCamera()
     }
 
     fun releaseAll() {

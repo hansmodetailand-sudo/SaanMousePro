@@ -61,6 +61,10 @@ class OverlayService : Service(), Host {
     private lateinit var orient: View
     private lateinit var op: WL
     private var opening = false
+    private var recorder: Recorder? = null
+    private lateinit var recInd: TextView
+    private lateinit var notif: Notification
+    private var recSettings: List<Any> = emptyList()
     @Volatile private var releasing = false
     private var wd: Thread? = null
     @Volatile private var beat = 0L
@@ -269,6 +273,7 @@ class OverlayService : Service(), Host {
             .addAction(Notification.Action.Builder(
                 Icon.createWithResource(this, android.R.drawable.ic_delete), "Berhenti", stop).build())
             .build()
+        notif = n
         if (Build.VERSION.SDK_INT >= 34)
             startForeground(1, n, 0x40000000) // FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         else startForeground(1, n)
@@ -287,6 +292,11 @@ class OverlayService : Service(), Host {
         fpsV = FpsView(this, p)
         root.addView(fpsV, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
         placeFps()
+        recInd = TextView(this).apply {
+            text = "● REC 00:00"; textSize = 10f; setTextColor(0xFFFF3B3B.toInt()); typeface = Typeface.DEFAULT_BOLD
+            background = rounded(0xFF000000.toInt(), dpf(2f)); setPadding(dp(6), dp(2), dp(6), dp(2)); visibility = View.GONE
+        }
+        root.addView(recInd, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(2), dp(2), 0) })
         uiLayer = FrameLayout(this).apply { visibility = View.GONE }
         scrim = View(this).apply { setBackgroundColor(0xB0050A0C.toInt()) }
         setupScrimTouch()
@@ -340,6 +350,7 @@ class OverlayService : Service(), Host {
     }
 
     override fun onDestroy() {
+        try { recorder?.stop() } catch (_: Throwable) {}
         commitPlay(); liveSince = 0L; sessionStart = 0L
         instance = null
         wd?.interrupt()
@@ -515,6 +526,8 @@ class OverlayService : Service(), Host {
         val old = mode
         mode = m
         // lepas semua sentuhan & tangkapan mouse SEBELUM jendela berubah, supaya game tidak menggantung
+        eng.live = (m == 1)
+        if (m == 1) ui.postDelayed({ if (mode == 1) eng.enterCamera() }, 400)
         if (m == 0) try { root.releasePointerCapture() } catch (_: Throwable) {}
         if (m != 1 && old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
         if (m == 2) {
@@ -614,6 +627,71 @@ class OverlayService : Service(), Host {
             pn.translationX = w.toFloat()
             pn.animate().translationX(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
         }
+    }
+
+    // ------------------------------------------------------------------ rekam layar
+    override fun recState() = if (recorder?.running == true) 1 else 0
+
+    override fun startRecord() {
+        if (recState() == 1) return
+        Bus.recResult = { res, data, err -> ui.post { onRecResult(res, data, err) } }
+        setMode(0)
+        try {
+            startActivity(Intent(this, RecordActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("audio", p.recAudio == 1))
+        } catch (e: Throwable) { setMode(1); toast("Tidak bisa memulai rekam: " + (e.message ?: "")) }
+    }
+
+    private fun onRecResult(res: Int, data: Intent?, err: String?) {
+        Bus.recResult = null
+        setMode(1)
+        if (res != android.app.Activity.RESULT_OK || data == null) { toast(err ?: "Rekam dibatalkan"); return }
+        try {
+            var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (Build.VERSION.SDK_INT >= 34) type = type or 0x40000000
+            startForeground(1, notif, type)
+            val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+            val mp = mpm.getMediaProjection(res, data)
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(dm)
+            val r = Recorder(this)
+            recorder = r
+            r.onFinished = { name -> ui.post {
+                recInd.visibility = View.GONE
+                toast(if (name != null) "Rekaman disimpan: $name" else "Rekaman selesai")
+            } }
+            val ps = p
+            Thread {
+                val e = r.start(mp, dm.widthPixels, dm.heightPixels, dm.densityDpi, ps.recW, ps.recBitrate, ps.recFps,
+                    true, ps.recAudio == 1)
+                ui.post {
+                    if (e != null) { toast("Gagal merekam: $e"); recorder = null }
+                    else { toast("Merekam dimulai"); startRecTimer() }
+                }
+            }.start()
+        } catch (e: Throwable) {
+            Crash.note(this, "rekam", e); toast("Gagal merekam: " + (e.message ?: e.javaClass.simpleName))
+        }
+    }
+
+    private fun startRecTimer() {
+        recInd.visibility = View.VISIBLE
+        val t = object : Runnable {
+            override fun run() {
+                val r = recorder ?: return
+                if (!r.running) return
+                val s = (System.currentTimeMillis() - r.startedAt) / 1000
+                recInd.text = "● REC %02d:%02d".format(s / 60, s % 60)
+                ui.postDelayed(this, 1000)
+            }
+        }
+        ui.post(t)
+    }
+
+    override fun stopRecord() {
+        recorder?.stop()
+        toast("Menyimpan rekaman…")
+        reopenPanel()
     }
 
     override fun closePanel() {
