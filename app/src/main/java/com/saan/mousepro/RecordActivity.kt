@@ -13,7 +13,8 @@ class RecordActivity : Activity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         if (s != null) return
-        val needMic = intent.getBooleanExtra("audio", false)
+        // audio internal (AudioPlaybackCapture) juga WAJIB izin RECORD_AUDIO, jadi selalu diminta di Android 10+
+        val needMic = Build.VERSION.SDK_INT >= 29 || intent.getBooleanExtra("audio", false)
         if (needMic && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 31)
         else askProjection()
@@ -23,7 +24,7 @@ class RecordActivity : Activity() {
         super.onRequestPermissionsResult(rc, p, r)
         if (rc == 31) {
             if (r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) askProjection()
-            else { Bus.recResult?.invoke(RESULT_CANCELED, null, "Izin mikrofon/audio ditolak"); finish() }
+            else askProjection()   // izin audio ditolak: tetap rekam video tanpa audio
         }
     }
 

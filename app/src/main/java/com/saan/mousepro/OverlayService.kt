@@ -298,7 +298,7 @@ class OverlayService : Service(), Host {
         }
         root.addView(recInd, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(2), dp(2), 0) })
         uiLayer = FrameLayout(this).apply { visibility = View.GONE }
-        scrim = View(this).apply { setBackgroundColor(0xB0050A0C.toInt()) }
+        scrim = View(this).apply { setBackgroundColor(0xCC000000.toInt()) }
         setupScrimTouch()
         uiLayer.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         root.addView(uiLayer, FrameLayout.LayoutParams(-1, -1))
@@ -415,9 +415,9 @@ class OverlayService : Service(), Host {
     private fun styleBall() {
         if (!::ball.isInitialized) return
         val a = accent()
-        ball.background = oval(0xEE101A1D.toInt(), a, dp(2))
+        ball.background = oval(0xFF000000.toInt(), a, dp(2))
         ball.setTextColor(a)
-        ball.alpha = if (mode == 1) .95f else .75f
+        ball.alpha = if (mode == 1) 1f else .9f
     }
 
     // ------------------------------------------------------------------ mode
@@ -658,7 +658,7 @@ class OverlayService : Service(), Host {
             recorder = r
             r.onFinished = { name -> ui.post {
                 recInd.visibility = View.GONE
-                toast(if (name != null) "Rekaman disimpan: $name" else "Rekaman selesai")
+                toast(if (r.lastError != null) "Rekaman berhenti: ${r.lastError}" else if (name != null) "Rekaman disimpan: $name" else "Rekaman selesai")
             } }
             val ps = p
             Thread {
@@ -666,7 +666,7 @@ class OverlayService : Service(), Host {
                     true, ps.recAudio == 1)
                 ui.post {
                     if (e != null) { toast("Gagal merekam: $e"); recorder = null }
-                    else { toast("Merekam dimulai"); startRecTimer() }
+                    else { toast(if (r.audioFailed) "Merekam dimulai (tanpa audio: izin/HP tidak mendukung)" else "Merekam dimulai"); startRecTimer() }
                 }
             }.start()
         } catch (e: Throwable) {

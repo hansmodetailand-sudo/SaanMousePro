@@ -245,8 +245,15 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 setOnLongClickListener { confirmRemove(pkg, name); true }
             }
-            card.addView(ImageView(this).apply { setImageDrawable(icon); setOnClickListener { startGame(pkg) } },
-                LinearLayout.LayoutParams(dp(92), dp(92)))
+            val iconBox = FrameLayout(this)
+            iconBox.addView(ImageView(this).apply { setImageDrawable(icon); setOnClickListener { startGame(pkg) } },
+                FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
+            iconBox.addView(TextView(this).apply {
+                text = "✕"; textSize = 14f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE); background = rounded(0xFF000000.toInt(), dpf(4f), 0xCCFFFFFF.toInt(), dp(1))
+                setOnClickListener { confirmRemove(pkg, name) }; pressFx()
+            }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
+            card.addView(iconBox, LinearLayout.LayoutParams(dp(130), dp(100)))
             card.addView(txt(this, name, 16f, T.TEXT, true).apply {
                 gravity = Gravity.CENTER; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -271,19 +278,35 @@ class MainActivity : Activity() {
     private fun showAddGame() {
         val pm = packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val known = setOf("com.dts.freefireth", "com.dts.freefiremax", "com.tencent.ig", "com.pubg.imobile", "com.pubg.krmobile",
+            "com.vng.pubgmobile", "com.activision.callofduty.shooter", "com.mobile.legends", "com.garena.game.codm",
+            "com.miHoYo.GenshinImpact", "com.supercell.clashofclans", "com.supercell.brawlstars", "com.roblox.client",
+            "com.mojang.minecraftpe", "com.epicgames.fortnite", "com.garena.game.kgid", "com.levelinfinite.sgameGlobal")
+        fun isGame(pkg: String): Boolean = pkg in known || try {
+            val ai = pm.getApplicationInfo(pkg, 0)
+            @Suppress("DEPRECATION")
+            (ai.category == android.content.pm.ApplicationInfo.CATEGORY_GAME) || (ai.flags and android.content.pm.ApplicationInfo.FLAG_IS_GAME) != 0
+        } catch (e: Throwable) { false }
+        val gameSet = HashSet<String>()
         val all = pm.queryIntentActivities(intent, 0)
             .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
             .distinctBy { it.first }
             .filter { it.first != packageName && it.first !in p.games }
-            .sortedBy { it.second.lowercase() }
+            .onEach { if (isGame(it.first)) gameSet.add(it.first) }
+            .sortedWith(compareByDescending<Pair<String, String>> { it.first in gameSet }.thenBy { it.second.lowercase() })
         val shown = ArrayList(all)
         val dlg = Dialog(this)
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16))
-            background = rounded(T.SURF, dpf(22f), T.LINE, dp(1))
+            background = rounded(0xFF000000.toInt(), dpf(4f), 0x88FFFFFF.toInt(), dp(1))
         }
         box.addView(txt(this, "PILIH GAME", 12f, accent, true).apply { letterSpacing = .14f })
+        if (gameSet.isNotEmpty()) {
+            box.addView(actionButton(this, "Tambah semua game terdeteksi (${gameSet.size})", accent, true) {
+                p.games.addAll(gameSet); Store.save(this); renderGames(); dlg.dismiss()
+            }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(8) })
+        }
         val search = textField(this, "Cari aplikasi…", "")
         box.addView(search, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(8) })
         val lv = ListView(this).apply { divider = null; setBackgroundColor(Color.TRANSPARENT) }
@@ -300,7 +323,8 @@ class MainActivity : Activity() {
                 row.addView(ImageView(this@MainActivity).apply {
                     try { setImageDrawable(pm.getApplicationIcon(pkg)) } catch (e: Exception) {}
                 }, LinearLayout.LayoutParams(dp(38), dp(38)))
-                row.addView(txt(this@MainActivity, name, 15f, T.TEXT).apply { setPadding(dp(14), 0, 0, 0) })
+                row.addView(txt(this@MainActivity, name, 15f, T.TEXT).apply { setPadding(dp(14), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (pkg in gameSet) row.addView(txt(this@MainActivity, "GAME", 10f, accent, true))
                 return row
             }
         }

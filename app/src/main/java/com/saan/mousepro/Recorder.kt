@@ -23,6 +23,8 @@ import java.util.Locale
  */
 class Recorder(private val ctx: Context) {
     @Volatile var running = false; private set
+    var audioFailed = false; private set
+    var lastError: String? = null; private set
     var startedAt = 0L; private set
     var outputName: String? = null; private set
 
@@ -52,10 +54,11 @@ class Recorder(private val ctx: Context) {
             proj = mp
             val ratio = maxOf(sw, sh).toFloat() / minOf(sw, sh)
             val small = shortSide
-            val big = (small * ratio).toInt() and 1.inv()
+            val big = ((small * ratio).toInt() / 16) * 16
+            val smallA = (small / 16) * 16
             val landscape = sw >= sh
-            val w = if (landscape) big else small
-            val h = if (landscape) small else big
+            val w = if (landscape) big else smallA
+            val h = if (landscape) smallA else big
             val bitrate = if (mbps > 0) mbps * 1_000_000 else
                 (w.toLong() * h * fps * 0.11).toLong().coerceIn(2_000_000L, 25_000_000L).toInt()
 
@@ -63,28 +66,48 @@ class Recorder(private val ctx: Context) {
             muxer = if (pfd != null) MediaMuxer(pfd!!.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                     else MediaMuxer(file!!.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
-            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps)
-                if (Build.VERSION.SDK_INT >= 23) { setInteger(MediaFormat.KEY_PRIORITY, 0); setInteger(MediaFormat.KEY_OPERATING_RATE, fps) }
+            // coba konfigurasi lengkap dulu; kalau encoder HP menolak, ulangi dengan konfigurasi paling sederhana
+            var ve: MediaCodec? = null
+            var surface: android.view.Surface? = null
+            for (level in 0..1) {
+                val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    if (level == 0) {
+                        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps)
+                        if (Build.VERSION.SDK_INT >= 23) setInteger(MediaFormat.KEY_PRIORITY, 0)
+                    }
+                }
+                try {
+                    val e = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    e.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    surface = e.createInputSurface(); ve = e; break
+                } catch (t: Throwable) {
+                    try { ve?.release() } catch (_: Throwable) {}
+                    if (level == 1) throw t
+                }
             }
-            val ve = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            ve.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = ve.createInputSurface()
-            venc = ve
+            venc = ve!!
 
             wantAudio = (internal && Build.VERSION.SDK_INT >= 29) || mic
-            if (wantAudio) setupAudio(mp, internal && Build.VERSION.SDK_INT >= 29, mic)
+            if (wantAudio) {
+                // kalau audio gagal disiapkan (izin/HP tidak mendukung), tetap rekam video saja
+                try { setupAudio(mp, internal && Build.VERSION.SDK_INT >= 29, mic) } catch (t: Throwable) {
+                    Crash.note(ctx, "rekam-audio", t)
+                    try { rec1?.release() } catch (_: Throwable) {}; try { rec2?.release() } catch (_: Throwable) {}
+                    try { aenc?.release() } catch (_: Throwable) {}
+                    rec1 = null; rec2 = null; aenc = null; wantAudio = false; audioFailed = true
+                }
+            }
 
             mp.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { if (running) stop() }
             }, null)
             vd = mp.createVirtualDisplay("SaanRec", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 surface, null, null)
+                ?: throw IllegalStateException("VirtualDisplay gagal dibuat")
 
             t0 = System.nanoTime() / 1000
             stopReq = false; running = true; startedAt = System.currentTimeMillis()
@@ -175,7 +198,7 @@ class Recorder(private val ctx: Context) {
         var eosSent = false
         while (true) {
             if (stopReq && !eosSent) { try { enc.signalEndOfInputStream() } catch (_: Throwable) {}; eosSent = true }
-            val i = try { enc.dequeueOutputBuffer(info, 10_000) } catch (_: Throwable) { break }
+            val i = try { enc.dequeueOutputBuffer(info, 10_000) } catch (t: Throwable) { lastError = "encoder video berhenti: " + (t.message ?: ""); Crash.note(ctx, "rekam-video", t); if (running) stop(); break }
             when {
                 i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> synchronized(lock) {
                     vTrack = muxer!!.addTrack(enc.outputFormat); maybeStartMuxer()

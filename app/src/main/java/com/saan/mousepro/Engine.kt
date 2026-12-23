@@ -110,7 +110,7 @@ class Engine(ctx: Context, val p: Profile) {
     fun mouseMove(dx: Float, dy: Float) {
         moveListener?.invoke(dx, dy)
         ax += dx; ay += dy
-        val iv = maxOf(6L, 1000L / p.hz.coerceIn(60, 2000))
+        val iv = maxOf(4L, 1000L / p.hz.coerceIn(60, 2000))
         val now = SystemClock.uptimeMillis()
         if (now - lastFlush >= iv) {
             h.removeCallbacks(flushR); pending = false; flush()
@@ -153,15 +153,22 @@ class Engine(ctx: Context, val p: Profile) {
         // akselerasi: makin cepat digeser, makin jauh kameranya
         val boost = 1f + (p.accel / 10f) * min(hypot(dx, dy) / 20f, 2f)
         val k = p.mouseSpeed * boost
-        cx += dx * p.sensX * ads * k / sw
-        cy += dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
+        val ddx = dx * p.sensX * ads * k / sw
+        val ddy = dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
+        cx += ddx; cy += ddy
         // keluar jangkauan: jari diangkat lalu disentuh lagi di sisi seberang (bukan di tengah),
         // supaya gerakan searah bisa lanjut jauh sebelum perlu dikembalikan lagi
         val eh = effH(); val ev = effV()
         var over = false
         if (cx - p.camX > eh) { cx = p.camX - eh * .8f; over = true } else if (cx - p.camX < -eh) { cx = p.camX + eh * .8f; over = true }
         if (cy - p.camY > ev) { cy = p.camY - ev * .8f; over = true } else if (cy - p.camY < -ev) { cy = p.camY + ev * .8f; over = true }
-        if (over) { t(2, 1, 0f, 0f); t(0, 1, cx, cy) } else t(1, 1, cx, cy)
+        if (over) {
+            // jari baru mulai sedikit 'sebelum' titik tujuan lalu langsung bergerak, jadi gerakan di flush ini tidak hilang
+            // dan game langsung melihat gerak (tidak ada jeda macet saat mouse digeser cepat)
+            t(2, 1, 0f, 0f)
+            val sx = (cx - ddx).coerceIn(.02f, .98f); val sy = (cy - ddy).coerceIn(.02f, .98f)
+            t(0, 1, sx, sy); t(1, 1, cx, cy)
+        } else t(1, 1, cx, cy)
     }
 
     // ---- mode kursor (untuk menu game) ----

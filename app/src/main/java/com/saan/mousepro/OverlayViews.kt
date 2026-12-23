@@ -182,8 +182,8 @@ class SidePanel(c: Context, accent: Int, title: String, onClose: () -> Unit) : L
         orientation = VERTICAL; isClickable = true
         val r = c.dpf(22f)
         background = GradientDrawable().apply {
-            setColor(0xF5101A1D.toInt()); cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-            setStroke(c.dp(1), accent.withAlpha(130))
+            setColor(0xFF000000.toInt()); cornerRadius = 0f
+            setStroke(c.dp(1), 0x99FFFFFF.toInt())
         }
         setPadding(c.dp(18), c.dp(12), c.dp(18), c.dp(8))
         val head = LinearLayout(c).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }

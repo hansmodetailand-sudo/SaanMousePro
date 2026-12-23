@@ -18,8 +18,8 @@ import java.io.File
 
 object T {
     val BG = 0xFF000000.toInt()
-    val SURF = 0xFF0C0C0C.toInt()
-    val SURF2 = 0xFF161616.toInt()
+    val SURF = 0xFF000000.toInt()
+    val SURF2 = 0xFF0A0A0A.toInt()
     val LINE = 0xFF333333.toInt()
     val TEXT = 0xFFE8EEF0.toInt()
     val SUB = 0xFF8A9AA0.toInt()
@@ -105,10 +105,15 @@ fun chip(c: Context, s: String, accent: Int, selected: Boolean, onClick: () -> U
 /** Baris chip berbobot sama. */
 fun chipRow(c: Context, accent: Int, items: List<String>, selected: Int, onPick: (Int) -> Unit): LinearLayout {
     val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-    items.forEachIndexed { i, s ->
-        row.addView(chip(c, s, accent, i == selected) { onPick(i) },
-            LinearLayout.LayoutParams(0, c.dp(36), 1f).apply { if (i > 0) leftMargin = c.dp(6) })
+    var cur = selected
+    fun build() {
+        row.removeAllViews()
+        items.forEachIndexed { i, s ->
+            row.addView(chip(c, s, accent, i == cur) { cur = i; onPick(i); build() },
+                LinearLayout.LayoutParams(0, c.dp(36), 1f).apply { if (i > 0) leftMargin = c.dp(6) })
+        }
     }
+    build()
     return row
 }
 
@@ -437,7 +442,7 @@ class IconView(c: Context, private val id: Int, var color: Int, private val size
 
 /** Pratinjau pointer / bidik di dalam panel. */
 class PreviewView(c: Context, private val p: Profile, private val cross: Boolean) : View(c) {
-    init { background = rounded(0xFF0A1012.toInt(), c.dpf(12f), T.LINE, c.dp(1)) }
+    init { background = rounded(0xFF000000.toInt(), c.dpf(12f), T.LINE, c.dp(1)) }
     override fun onDraw(c: Canvas) {
         super.onDraw(c)
         val d = context.resources.displayMetrics.density

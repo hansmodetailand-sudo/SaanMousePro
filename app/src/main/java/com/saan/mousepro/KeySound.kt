@@ -13,7 +13,7 @@ import kotlin.random.Random
 /** 6 suara keyboard buatan sendiri (disintesis di kode, tidak butuh file suara). */
 class KeySound(private val ctx: Context) {
     companion object {
-        val names = listOf("Mekanik biru", "Thock dalam", "Lembut", "Klik tajam", "Pop", "Mesin tik")
+        val names = listOf("Keyboard 1", "Keyboard 2", "Keyboard 3", "Klik tajam", "Pop", "Mesin tik")
         private const val RATE = 22050
     }
 
@@ -29,9 +29,13 @@ class KeySound(private val ctx: Context) {
         sp.setOnLoadCompleteListener { _, id, st -> if (st == 0) loaded.add(id) }
         Thread {
             for (i in 0 until 6) try {
-                val f = File(ctx.cacheDir, "ks$i.wav")
-                writeWav(f, synth(i))
-                ids[i] = sp.load(f.absolutePath, 1)
+                val rid = if (i < 3) ctx.resources.getIdentifier("ks_${i + 1}", "raw", ctx.packageName) else 0
+                if (rid != 0) ids[i] = sp.load(ctx, rid, 1)
+                else {
+                    val f = File(ctx.cacheDir, "ks$i.wav")
+                    writeWav(f, synth(i))
+                    ids[i] = sp.load(f.absolutePath, 1)
+                }
             } catch (_: Throwable) {}
         }.start()
     }
@@ -41,7 +45,9 @@ class KeySound(private val ctx: Context) {
     fun playType(t: Int, v: Float) {
         val id = ids.getOrNull(t.coerceIn(0, 5)) ?: return
         if (id !in loaded) return
-        sp.play(id, v, v, 1, 0, 0.97f + Random.nextFloat() * 0.06f)
+        // kurva volume: bagian tengah slider dibuat lebih keras
+        val g = Math.pow(v.coerceIn(0f, 1f).toDouble(), 0.55).toFloat()
+        sp.play(id, g, g, 1, 0, 0.98f + Random.nextFloat() * 0.04f)
     }
 
     private fun noise(n: Int, decay: Float, amp: Float, out: FloatArray, at: Int = 0) {
@@ -70,7 +76,7 @@ class KeySound(private val ctx: Context) {
             else -> { noise(120, 30f, .6f, b); tone(1800f, 350f, .4f, b)
                       noise(140, 35f, .5f, b, (RATE * .035f).toInt()); tone(950f, 400f, .35f, b, (RATE * .035f).toInt()) }
         }
-        return ShortArray(b.size) { (b[it].coerceIn(-1f, 1f) * 30000).toInt().toShort() }
+        return ShortArray(b.size) { (b[it].coerceIn(-1f, 1f) * 32000).toInt().toShort() }
     }
 
     private fun writeWav(f: File, pcm: ShortArray) {

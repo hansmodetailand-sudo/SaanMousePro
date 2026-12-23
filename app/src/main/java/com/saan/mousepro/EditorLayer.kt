@@ -32,61 +32,82 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private val popupScroll: MaxHeightScroll
     private val popup = LinearLayout(ctx)
     private val gear: TextView
+    private val delBtn: TextView
+    private val nodeBar = LinearLayout(ctx)
+    private val nodeName: TextView
     private val initial: String = gson.toJson(p.snapshot(""))
     private val camBtns = ArrayList<Pair<RectF, () -> Unit>>()
 
     init {
         addView(canvas, LayoutParams(-1, -1))
 
-        // tombol pengaturan di atas (buka panel samping)
-        // bar atas: kotak panjang hitam pekat — undo, batal (X), selesai (✓), pengaturan (⚙)
+        // bar atas: kotak panjang hitam pekat, tombol bertulisan (gaya editor X-KEYMOUSE)
         val topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             background = rounded(0xFF000000.toInt(), dpf(2f), 0xAAFFFFFF.toInt(), dp(1))
         }
         fun barBtn(g: String, color: Int, click: () -> Unit): TextView = TextView(ctx).apply {
-            text = g; textSize = 22f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            text = tr(g); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; isSingleLine = true
             setTextColor(color); setOnClickListener { click() }; pressFx()
         }
-        topBar.addView(barBtn("↶", Color.WHITE) { undo() }, LinearLayout.LayoutParams(0, -1, 1f))
-        topBar.addView(View(ctx).apply { setBackgroundColor(0x55FFFFFF) }, LinearLayout.LayoutParams(1, -1))
-        topBar.addView(barBtn("✕", T.DANGER) { cancelAll() }, LinearLayout.LayoutParams(0, -1, 1f))
-        topBar.addView(View(ctx).apply { setBackgroundColor(0x55FFFFFF) }, LinearLayout.LayoutParams(1, -1))
-        topBar.addView(barBtn("✓", 0xFF3DDC84.toInt()) { ok() }, LinearLayout.LayoutParams(0, -1, 1f))
-        topBar.addView(View(ctx).apply { setBackgroundColor(0x55FFFFFF) }, LinearLayout.LayoutParams(1, -1))
-        gear = barBtn("⚙", Color.WHITE) { onGear() }
-        topBar.addView(gear, LinearLayout.LayoutParams(0, -1, 1f))
-        addView(topBar, LayoutParams(dp(300), dp(46), Gravity.TOP or Gravity.START).apply { topMargin = dp(8); leftMargin = dp(10) })
+        fun sep() = topBar.addView(View(ctx).apply { setBackgroundColor(0x44FFFFFF) }, LinearLayout.LayoutParams(1, -1).apply { topMargin = dp(8); bottomMargin = dp(8) })
+        topBar.addView(barBtn("✕ Keluar", T.DANGER) { cancelAll() }, LinearLayout.LayoutParams(0, -1, 1f)); sep()
+        topBar.addView(barBtn("↶ Undo", Color.WHITE) { undo() }, LinearLayout.LayoutParams(0, -1, 1f)); sep()
+        topBar.addView(barBtn("+ Tambah", Color.WHITE) { onAdd() }, LinearLayout.LayoutParams(0, -1, 1f)); sep()
+        delBtn = barBtn("⌫ Hapus", Color.WHITE) { toggleDelete() }
+        topBar.addView(delBtn, LinearLayout.LayoutParams(0, -1, 1f)); sep()
+        gear = barBtn("⚙ Setelan", Color.WHITE) { onGear() }
+        topBar.addView(gear, LinearLayout.LayoutParams(0, -1, 1f)); sep()
+        topBar.addView(barBtn("✓ Simpan", 0xFF3DDC84.toInt()) { ok() }, LinearLayout.LayoutParams(0, -1, 1f))
+        addView(topBar, LayoutParams(-1, dp(40), Gravity.TOP).apply { topMargin = dp(6); leftMargin = dp(10); rightMargin = dp(10) })
 
         hint = txt(context, "", 12f, Color.WHITE).apply {
             gravity = Gravity.CENTER
             background = rounded(0xFF000000.toInt(), dpf(2f), 0x55FFFFFF, dp(1))
             setPadding(dp(12), dp(5), dp(12), dp(5))
         }
-        addView(hint, LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(60); leftMargin = dp(10) })
+        addView(hint, LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(52) })
 
-        // ---- panel samping (kotak panjang hitam pekat)
+        // bar kecil di dekat tombol yang dipilih
+        nodeBar.orientation = LinearLayout.HORIZONTAL
+        nodeBar.gravity = Gravity.CENTER_VERTICAL
+        nodeBar.background = rounded(0xFF000000.toInt(), dpf(2f), 0xAAFFFFFF.toInt(), dp(1))
+        nodeName = txt(context, "", 12f, Color.WHITE, true).apply { setPadding(dp(10), 0, dp(10), 0); isSingleLine = true }
+        nodeBar.addView(nodeName, LinearLayout.LayoutParams(0, -1, 1f))
+        nodeBar.addView(TextView(ctx).apply {
+            text = tr("⚙ Setelan"); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { panelOpen = true; lastShown = false; showPopup(); updateHint() }; pressFx()
+        }, LinearLayout.LayoutParams(-2, -1))
+        nodeBar.addView(TextView(ctx).apply {
+            text = tr("Hapus"); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(T.DANGER); setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener {
+                val k = sel
+                if (k is KeyMap) { checkpoint(); p.keys.remove(k); sel = null; h.save(); showPopup(); updateHint(); canvas.invalidate() }
+                else h.toast("WASD dan kamera tidak bisa dihapus")
+            }; pressFx()
+        }, LinearLayout.LayoutParams(-2, -1))
+        nodeBar.visibility = GONE
+        addView(nodeBar, LayoutParams(dp(230), dp(34), Gravity.TOP or Gravity.START))
+
+        // ---- jendela setelan di tengah (kotak hitam pekat)
         panel.orientation = LinearLayout.VERTICAL
         panel.background = rounded(0xFF000000.toInt(), dpf(2f), 0xAAFFFFFF.toInt(), dp(1))
         popup.orientation = LinearLayout.VERTICAL
-        popup.setPadding(dp(14), dp(10), dp(14), dp(8))
-        val maxH = (ctx.resources.displayMetrics.heightPixels * .98f).toInt()
+        popup.setPadding(dp(16), dp(10), dp(16), dp(8))
+        val maxH = (ctx.resources.displayMetrics.heightPixels * .92f).toInt() - dp(60)
         popupScroll = MaxHeightScroll(ctx, maxH).apply { isVerticalScrollBarEnabled = false; addView(popup) }
-        panel.addView(popupScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(6), dp(10), dp(10)) }
+        panel.addView(popupScroll, LinearLayout.LayoutParams(-1, -2))
+        val foot = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(dp(14), dp(6), dp(14), dp(10)) }
         foot.addView(TextView(ctx).apply {
-            text = tr("Urungkan"); textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); background = rounded(0xFF141414.toInt(), dpf(2f), 0x55FFFFFF, dp(1))
-            setOnClickListener { undo() }; pressFx()
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        foot.addView(TextView(ctx).apply {
-            text = tr("SIMPAN"); textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            text = tr("Selesai"); textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE); background = rounded(a, dpf(2f))
-            setOnClickListener { ok() }; pressFx()
-        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(8) })
+            setOnClickListener { closePopup() }; pressFx()
+        }, LinearLayout.LayoutParams(dp(120), dp(40)))
         panel.addView(foot, LinearLayout.LayoutParams(-1, -2))
         panel.visibility = GONE
-        addView(panel, LayoutParams(dp(270), -1, Gravity.END))
+        addView(panel, LayoutParams(dp(440), -2, Gravity.CENTER).apply { topMargin = dp(24) })
         updateHint(); showPopup()
     }
 
@@ -100,6 +121,31 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         else panelOpen = !panelOpen
         lastShown = false
         showPopup(); updateHint(); canvas.invalidate()
+    }
+
+    /** Tambah: buka daftar komponen. */
+    private fun onAdd() {
+        if (rec != null) return
+        deleteMode = false
+        val o = sel
+        if (o is KeyMap && o.key == -1) p.keys.remove(o)
+        sel = null; listening = false; lt = 0; panelOpen = true; lastShown = false
+        showPopup(); updateHint(); canvas.invalidate()
+    }
+
+    private fun updateNodeBar() {
+        val s = sel
+        if (s == null || rec != null || deleteMode || panelOpen || width == 0) { nodeBar.visibility = GONE; return }
+        nodeName.text = when (s) { is KeyMap -> "${tr("Tombol")} ${label(s.key)}"; "WASD" -> "Joystick WASD"; else -> "Kamera" }
+        val q = pos(s)
+        val bw = dp(230); val bh = dp(34)
+        var left = (q.x * width - bw / 2f).toInt().coerceIn(dp(4), maxOf(dp(4), width - bw - dp(4)))
+        var top = (q.y * height + dp(46)).toInt()
+        if (top + bh > height - dp(4)) top = (q.y * height - dp(46) - bh).toInt()
+        top = top.coerceAtLeast(dp(88))
+        val lp = nodeBar.layoutParams as LayoutParams
+        lp.leftMargin = left; lp.topMargin = top; nodeBar.layoutParams = lp
+        nodeBar.visibility = VISIBLE
     }
 
     /** X = batal: kembalikan semua perubahan sejak editor dibuka. */
@@ -173,8 +219,8 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
 
     private fun closePopup() {
         val s = sel
-        if (s is KeyMap && s.key == -1) p.keys.remove(s)
-        sel = null; listening = false; lt = 0; panelOpen = false
+        if (s is KeyMap && s.key == -1) { p.keys.remove(s); sel = null }
+        listening = false; lt = 0; panelOpen = false; h.save()
         showPopup(); updateHint(); canvas.invalidate()
     }
 
@@ -248,13 +294,15 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         popup.removeAllViews()
         val s = sel
         gear.setTextColor(if (panelOpen) a else Color.WHITE)
+        delBtn.setTextColor(if (deleteMode) T.DANGER else Color.WHITE)
+        updateNodeBar()
         if (rec != null || deleteMode || !panelOpen) { panel.visibility = GONE; lastShown = false; return }
         panel.visibility = VISIBLE
         if (s == null) { paletteContent(); animatePanel(); return }
 
-        val title = when (s) { is KeyMap -> "TOMBOL  ${label(s.key)}"; "WASD" -> "JOYSTICK WASD"; else -> "KAMERA / LIHAT" }
+        val title = when (s) { is KeyMap -> "Setelan Tombol ${label(s.key)}"; "WASD" -> "Setelan Joystick WASD"; else -> "Setelan Kamera" }
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(txt(context, title, 13f, a, true).apply { letterSpacing = .1f }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(txt(context, title, 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(TextView(context).apply {
             text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(T.TEXT)
             background = rounded(0xFF141414.toInt(), dpf(2f), 0x66FFFFFF, dp(1)); setOnClickListener { closePopup() }; pressFx()
@@ -291,8 +339,8 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private var lastShown = false
     private fun animatePanel() {
         if (!lastShown || panel.alpha < 1f) {
-            panel.alpha = 0f; panel.translationX = dp(30).toFloat() * (if ((panel.layoutParams as LayoutParams).gravity == Gravity.START) -1 else 1)
-            panel.animate().alpha(1f).translationX(0f).setDuration(200).start()
+            panel.alpha = 0f; panel.scaleX = .96f; panel.scaleY = .96f
+            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start()
         }
         lastShown = true
     }
@@ -301,7 +349,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private fun paletteContent() {
         val c = context
         val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(txt(c, "KEYMAP", 14f, Color.WHITE, true).apply { letterSpacing = .12f }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(txt(c, "Tambah tombol", 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(TextView(c).apply {
             text = "✕"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             background = rounded(0xFF141414.toInt(), dpf(2f), 0x66FFFFFF, dp(1)); setOnClickListener { panelOpen = false; lastShown = false; showPopup(); updateHint() }; pressFx()
@@ -393,8 +441,8 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         val t = when {
             r != null -> "Rekam makro: ketuk layar berurutan (${r.macro.size} langkah), lalu tekan ✓"
             listening -> "Tekan tombol keyboard, klik mouse, atau putar roda…"
-            deleteMode -> "Mode hapus: ketuk tombol yang ingin dihapus. Tekan ✕ di kanan atas untuk keluar"
-            else -> "Seret = pindah  •  Ketuk = atur  •  ⚙ = tambah tombol & menu"
+            deleteMode -> "Mode hapus: ketuk tombol yang ingin dihapus. Tekan ⌫ Hapus lagi untuk keluar"
+            else -> "Seret = pindah  •  Ketuk = pilih  •  ⚙ Setelan = atur tombol"
         }
         hint.text = t
         hint.setTextColor(if (deleteMode) T.DANGER else Color.WHITE)
@@ -451,7 +499,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                     val dr = drag
                     if (dr != null && !deleteMode) {
                         if (!moved && hypot(x - sx, y - sy) > 10 * d) { moved = true; checkpoint() }
-                        if (moved) { setPos(dr, (x / width).coerceIn(0f, 1f), (y / height).coerceIn(0f, 1f)); invalidate() }
+                        if (moved) { setPos(dr, (x / width).coerceIn(0f, 1f), (y / height).coerceIn(0f, 1f)); if (sel === dr) updateNodeBar(); invalidate() }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -477,7 +525,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         }
 
         override fun onDraw(c: Canvas) {
-            c.drawColor(0xAA000000.toInt())
+            c.drawColor(0x99000000.toInt())
             camBtns.clear()
             paint.textAlign = Paint.Align.CENTER
 
