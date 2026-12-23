@@ -13,13 +13,13 @@ import kotlin.random.Random
 /** 6 suara keyboard buatan sendiri (disintesis di kode, tidak butuh file suara). */
 class KeySound(private val ctx: Context) {
     companion object {
-        val names = listOf("Keyboard 1", "Keyboard 2", "Keyboard 3", "Klik tajam", "Pop", "Mesin tik")
+        val names = listOf("Keyboard 1", "Keyboard 2", "Keyboard 3")
         private const val RATE = 22050
     }
 
     var vol = 0.8f
     var type = 0
-    private val ids = arrayOfNulls<Int>(6)
+    private val ids = arrayOfNulls<Int>(3)
     private val loaded = HashSet<Int>()
     private val sp = SoundPool.Builder().setMaxStreams(10).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
@@ -28,7 +28,7 @@ class KeySound(private val ctx: Context) {
     init {
         sp.setOnLoadCompleteListener { _, id, st -> if (st == 0) loaded.add(id) }
         Thread {
-            for (i in 0 until 6) try {
+            for (i in 0 until 3) try {
                 val rid = if (i < 3) ctx.resources.getIdentifier("ks_${i + 1}", "raw", ctx.packageName) else 0
                 if (rid != 0) ids[i] = sp.load(ctx, rid, 1)
                 else {
@@ -43,7 +43,7 @@ class KeySound(private val ctx: Context) {
     fun play() = playType(type, vol)
 
     fun playType(t: Int, v: Float) {
-        val id = ids.getOrNull(t.coerceIn(0, 5)) ?: return
+        val id = ids.getOrNull(t.coerceIn(0, 2)) ?: return
         if (id !in loaded) return
         // kurva volume: bagian tengah slider dibuat lebih keras
         val g = Math.pow(v.coerceIn(0f, 1f).toDouble(), 0.55).toFloat()

@@ -166,7 +166,7 @@ class Engine(ctx: Context, val p: Profile) {
             // jari baru mulai sedikit 'sebelum' titik tujuan lalu langsung bergerak, jadi gerakan di flush ini tidak hilang
             // dan game langsung melihat gerak (tidak ada jeda macet saat mouse digeser cepat)
             t(2, 1, 0f, 0f)
-            val sx = (cx - ddx).coerceIn(.02f, .98f); val sy = (cy - ddy).coerceIn(.02f, .98f)
+            val sx = (cx - ddx).coerceIn(.05f, .95f); val sy = (cy - ddy).coerceIn(.10f, .88f)
             t(0, 1, sx, sy); t(1, 1, cx, cy)
         } else t(1, 1, cx, cy)
     }
@@ -188,8 +188,9 @@ class Engine(ctx: Context, val p: Profile) {
     }
 
     private fun moveCursor(dx: Float, dy: Float) {
-        px = (px + dx * p.mouseSpeed / sw).coerceIn(0f, 1f)
-        py = (py + dy * p.mouseSpeed / sh).coerceIn(0f, 1f)
+        // jauhkan dari tepi layar supaya tidak memicu gestur sistem (home/back/recent)
+        px = (px + dx * p.mouseSpeed / sw).coerceIn(.04f, .96f)
+        py = (py + dy * p.mouseSpeed / sh).coerceIn(.07f, .90f)
         cursorListener?.invoke(px, py, true)
         if (curId >= 0) t(1, curId, px, py)
     }

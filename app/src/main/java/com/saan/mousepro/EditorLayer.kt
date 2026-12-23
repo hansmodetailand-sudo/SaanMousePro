@@ -37,6 +37,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
     private val nodeName: TextView
     private val initial: String = gson.toJson(p.snapshot(""))
     private val camBtns = ArrayList<Pair<RectF, () -> Unit>>()
+    private val nodeBtns = ArrayList<Pair<RectF, () -> Unit>>()
 
     init {
         addView(canvas, LayoutParams(-1, -1))
@@ -133,20 +134,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
         showPopup(); updateHint(); canvas.invalidate()
     }
 
-    private fun updateNodeBar() {
-        val s = sel
-        if (s == null || rec != null || deleteMode || panelOpen || width == 0) { nodeBar.visibility = GONE; return }
-        nodeName.text = when (s) { is KeyMap -> "${tr("Tombol")} ${label(s.key)}"; "WASD" -> "Joystick WASD"; else -> "Kamera" }
-        val q = pos(s)
-        val bw = dp(230); val bh = dp(34)
-        var left = (q.x * width - bw / 2f).toInt().coerceIn(dp(4), maxOf(dp(4), width - bw - dp(4)))
-        var top = (q.y * height + dp(46)).toInt()
-        if (top + bh > height - dp(4)) top = (q.y * height - dp(46) - bh).toInt()
-        top = top.coerceAtLeast(dp(88))
-        val lp = nodeBar.layoutParams as LayoutParams
-        lp.leftMargin = left; lp.topMargin = top; nodeBar.layoutParams = lp
-        nodeBar.visibility = VISIBLE
-    }
+    private fun updateNodeBar() { nodeBar.visibility = GONE }
 
     /** X = batal: kembalikan semua perubahan sejak editor dibuka. */
     private fun cancelAll() {
@@ -330,7 +318,6 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 popup.addView(txt(context, "Atur sensitivitas X / Y dengan tombol panah ▲ ▼ di samping CAM.", 11f, T.SUB)
                     .apply { setPadding(0, 0, 0, dp(4)) })
                 popup.addView(slider("Akselerasi", 0f, 10f, p.accel, { "%.1f".format(it) }) { p.accel = it })
-                popup.addView(slider("Jangkauan kamera", .05f, .4f, p.camRange, { "%.2f".format(it) }) { p.camRange = it })
             }
         }
         animatePanel()
@@ -481,7 +468,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 return true
             }
             if (e.actionMasked == MotionEvent.ACTION_DOWN && !deleteMode) {
-                for ((rc, act) in camBtns) if (rc.contains(x, y)) {
+                for ((rc, act) in nodeBtns + camBtns) if (rc.contains(x, y)) {
                     act(); widgetDown = true
                     repAct = act; removeCallbacks(repRun); postDelayed(repRun, 400)
                     return true
@@ -526,7 +513,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
 
         override fun onDraw(c: Canvas) {
             c.drawColor(0x99000000.toInt())
-            camBtns.clear()
+            camBtns.clear(); nodeBtns.clear()
             paint.textAlign = Paint.Align.CENTER
 
             // area kamera & joystick
@@ -565,51 +552,82 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 if (km?.type == "MACRO" && (isSel || rec === km)) drawSteps(c, km)
             }
             paint.typeface = Typeface.DEFAULT
-            if (rec == null && !deleteMode) drawCamWidget(c)
+            if (rec == null && !deleteMode) { drawCamWidget(c); drawNodeBtns(c) }
             val r = rec
             if (r != null) drawSteps(c, r)
         }
 
-        /** Kontrol sensitivitas: X di kiri bola CAM, Y di kanan, kecil. Tiap ketukan 0,1. */
+        /** ✕ (hapus) di kiri-atas dan ⚙ (setelan) di kanan-atas tombol yang dipilih. */
+        private fun drawNodeBtns(c: Canvas) {
+            val o = sel ?: return
+            if (panelOpen) return
+            val q = pos(o); val cx = q.x * width; val cy = q.y * height; val r = 24 * d
+            val s = 10 * d
+            if (o is KeyMap) {
+                val x = cx - r * .75f; val y = cy - r * .85f
+                paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+                for ((col, w) in listOf(0xFF000000.toInt() to 6.5f, 0xFFFF4D4D.toInt() to 4f)) {
+                    paint.color = col; paint.strokeWidth = w * d
+                    c.drawLine(x - s * .8f, y - s * .8f, x + s * .8f, y + s * .8f, paint)
+                    c.drawLine(x - s * .8f, y + s * .8f, x + s * .8f, y - s * .8f, paint)
+                }
+                paint.strokeCap = Paint.Cap.BUTT
+                nodeBtns.add(RectF(x - 20 * d, y - 20 * d, x + 20 * d, y + 20 * d) to {
+                    checkpoint(); p.keys.remove(o); sel = null; h.save(); showPopup(); updateHint(); invalidate()
+                })
+            }
+            val gx = cx + r * .8f; val gy = cy - r * .85f
+            for ((col, w) in listOf(0xFF000000.toInt() to 5f, Color.WHITE to 2.6f)) {
+                paint.style = Paint.Style.STROKE; paint.color = col; paint.strokeWidth = w * d
+                c.drawCircle(gx, gy, s * .55f, paint)
+                for (k in 0 until 8) {
+                    val ang = Math.PI / 4 * k
+                    c.drawLine(gx + (s * .8f * Math.cos(ang)).toFloat(), gy + (s * .8f * Math.sin(ang)).toFloat(),
+                        gx + (s * 1.25f * Math.cos(ang)).toFloat(), gy + (s * 1.25f * Math.sin(ang)).toFloat(), paint)
+                }
+            }
+            nodeBtns.add(RectF(gx - 20 * d, gy - 20 * d, gx + 20 * d, gy + 20 * d) to {
+                panelOpen = true; lastShown = false; showPopup(); updateHint()
+            })
+        }
+
+        /** Sensitivitas kamera: kecil & jelas. X di kiri bola CAM, Y di kanan. Tiap ketukan 0,1. */
         private fun drawCamWidget(c: Canvas) {
             val q = pos("CAM")
             val nodeX = q.x * width; val nodeY = q.y * height
             val r = 24 * d
-            val colW = 40 * d
-            val top = (nodeY - 40 * d).coerceIn(4 * d, height - 84 * d)
+            val colW = 32 * d
             for (i in 0..1) {
-                val mid = if (i == 0) nodeX - r - 8 * d - colW / 2 else nodeX + r + 8 * d + colW / 2
+                val mid = if (i == 0) nodeX - r - 6 * d - colW / 2 else nodeX + r + 6 * d + colW / 2
                 val v = if (i == 0) p.sensX else p.sensY
-                val box = RectF(mid - colW / 2, top, mid + colW / 2, top + 80 * d)
-                paint.style = Paint.Style.FILL; paint.color = 0xFF000000.toInt()
-                c.drawRect(box, paint)
-                paint.style = Paint.Style.STROKE; paint.strokeWidth = 1 * d; paint.color = 0x99FFFFFF.toInt()
-                c.drawRect(box, paint)
-                paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.typeface = Typeface.DEFAULT_BOLD
-                paint.textAlign = Paint.Align.CENTER; paint.textSize = 10 * d
-                c.drawText(if (i == 0) "X" else "Y", mid, top + 11 * d, paint)
-                val up = RectF(mid - 15 * d, top + 15 * d, mid + 15 * d, top + 34 * d)
-                val dn = RectF(mid - 15 * d, top + 58 * d, mid + 15 * d, top + 77 * d)
+                paint.typeface = Typeface.DEFAULT_BOLD; paint.textAlign = Paint.Align.CENTER
+                fun txtAt(t: String, y: Float, size: Float) {
+                    paint.style = Paint.Style.STROKE; paint.strokeWidth = 3 * d; paint.color = 0xFF000000.toInt(); paint.textSize = size
+                    c.drawText(t, mid, y, paint)
+                    paint.style = Paint.Style.FILL; paint.color = Color.WHITE
+                    c.drawText(t, mid, y, paint)
+                }
+                txtAt(if (i == 0) "X" else "Y", nodeY - 26 * d, 9 * d)
+                val up = RectF(mid - 15 * d, nodeY - 22 * d, mid + 15 * d, nodeY - 6 * d)
+                val dn = RectF(mid - 15 * d, nodeY + 14 * d, mid + 15 * d, nodeY + 30 * d)
+                txtAt("%.2f".format(v), nodeY + 4 * d, 11 * d)
                 for ((rc, isUp) in listOf(up to true, dn to false)) {
-                    paint.style = Paint.Style.FILL; paint.color = 0xFF1A1A1A.toInt()
-                    c.drawRect(rc, paint)
                     val ax = rc.centerX(); val ay = rc.centerY(); val s = 5 * d
                     val pa = Path()
                     if (isUp) { pa.moveTo(ax - s, ay + s * .5f); pa.lineTo(ax, ay - s * .6f); pa.lineTo(ax + s, ay + s * .5f) }
                     else { pa.moveTo(ax - s, ay - s * .5f); pa.lineTo(ax, ay + s * .6f); pa.lineTo(ax + s, ay - s * .5f) }
-                    paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f * d; paint.color = Color.WHITE
-                    paint.strokeCap = Paint.Cap.ROUND
-                    c.drawPath(pa, paint); paint.strokeCap = Paint.Cap.BUTT
+                    paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+                    paint.strokeWidth = 5f * d; paint.color = 0xFF000000.toInt(); c.drawPath(pa, paint)
+                    paint.strokeWidth = 2.4f * d; paint.color = Color.WHITE; c.drawPath(pa, paint)
+                    paint.strokeCap = Paint.Cap.BUTT
                     val delta = if (isUp) .1f else -.1f
-                    camBtns.add(rc to {
+                    camBtns.add(RectF(rc.left, rc.top - 4 * d, rc.right, rc.bottom + 4 * d) to {
                         checkpoint()
                         val nv = { x: Float -> (Math.round((x + delta) * 10) / 10f).coerceIn(.1f, 5f) }
                         if (i == 0) p.sensX = nv(p.sensX) else p.sensY = nv(p.sensY)
                         h.save(); invalidate()
                     })
                 }
-                paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.textSize = 11 * d
-                c.drawText("%.1f".format(v), mid, top + 46 * d - (paint.ascent() + paint.descent()) / 2, paint)
             }
             paint.typeface = Typeface.DEFAULT
         }

@@ -116,7 +116,7 @@ fun Profile.ensureSlots() {
     if (mouseRot !in 0..3) mouseRot = 0
     if (lang !in 0..1) lang = 0
     if (fpsPos !in 0..3) fpsPos = 0
-    if (soundType !in 0..5) soundType = 0
+    if (soundType !in 0..2) soundType = 0
     if (recW !in listOf(480, 720, 1080)) recW = 720
     if (recFps !in listOf(30, 50, 60, 90)) recFps = 30
     if (recAudio !in 0..1) recAudio = 0
@@ -214,5 +214,5 @@ object Crash {
 
 
 /** Jangkauan (setengah lebar) 'jari' kamera, dibuat lebar supaya jarang dikembalikan ke tengah. */
-fun Profile.camH(): Float = minOf(camRange * 1.8f, camX - .45f, .97f - camX).coerceAtLeast(.05f)
-fun Profile.camV(ratio: Float): Float = minOf(camH() * ratio, camY - .06f, .94f - camY).coerceAtLeast(.05f)
+fun Profile.camH(): Float = minOf(.45f, camX - .45f, .93f - camX).coerceAtLeast(.05f)
+fun Profile.camV(ratio: Float): Float = minOf(camH() * ratio, camY - .10f, .88f - camY).coerceAtLeast(.05f)

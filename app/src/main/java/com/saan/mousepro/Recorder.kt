@@ -104,9 +104,9 @@ class Recorder(private val ctx: Context) {
 
             mp.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { if (running) stop() }
-            }, null)
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
             vd = mp.createVirtualDisplay("SaanRec", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                surface, null, null)
+                surface, null, android.os.Handler(android.os.Looper.getMainLooper()))
                 ?: throw IllegalStateException("VirtualDisplay gagal dibuat")
 
             t0 = System.nanoTime() / 1000
