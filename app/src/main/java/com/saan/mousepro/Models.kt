@@ -206,3 +206,8 @@ object Crash {
     fun read(c: Context): String? = try { file(c).takeIf { it.exists() }?.readText() } catch (_: Throwable) { null }
     fun clear(c: Context) { try { file(c).delete() } catch (_: Throwable) {} }
 }
+
+
+/** Jangkauan (setengah lebar) 'jari' kamera, dibuat lebar supaya jarang dikembalikan ke tengah. */
+fun Profile.camH(): Float = minOf(camRange * 1.8f, camX - .45f, .97f - camX).coerceAtLeast(.05f)
+fun Profile.camV(ratio: Float): Float = minOf(camH() * ratio, camY - .06f, .94f - camY).coerceAtLeast(.05f)

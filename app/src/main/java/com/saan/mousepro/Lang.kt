@@ -86,7 +86,7 @@ object Lang {
         "Kiri atas" to "Top left", "Kanan atas" to "Top right",
         "jadi HP dengan layar 60 Hz akan menampilkan sekitar 60." to "so a phone with a 60 Hz display shows about 60.",
         // editor
-        "TOMBOL" to "KEY", "TOMBOL PINTAS" to "SHORTCUTS", "REFRESH MOUSE" to "REFRESH MOUSE", "Geser kiri ↔ kanan" to "Move left ↔ right", "SENSITIVITAS" to "SENSITIVITY", "Tekan tombol sekarang…" to "Press a key now…", "Ubah tombol keyboard" to "Change keyboard key", "JENIS" to "TYPE", "Klik" to "Click",
+        "TOMBOL" to "KEY", "Connection" to "Connection", "KONEKSI SHIZUKU" to "SHIZUKU CONNECTION", "WIRELESS DEBUGGING" to "WIRELESS DEBUGGING", "IZIN ROOT" to "ROOT PERMISSION", "IZIN & LAYANAN" to "PERMISSIONS & SERVICE", "Buka Shizuku" to "Open Shizuku", "Opsi pengembang" to "Developer options", "Cek izin root" to "Check root", "tersedia ✓" to "available ✓", "ditolak" to "denied", "belum dicek" to "not checked", "memeriksa…" to "checking…", "Urungkan" to "Undo", "SIMPAN" to "SAVE", "TAMBAH TOMBOL" to "ADD KEY", "ALAT" to "TOOLS", "KAMERA" to "CAMERA", "Mode hapus tombol" to "Delete mode", "REFRESH MOUSE" to "REFRESH MOUSE", "TOMBOL PINTAS" to "SHORTCUTS", "REFRESH MOUSE" to "REFRESH MOUSE", "Geser kiri ↔ kanan" to "Move left ↔ right", "SENSITIVITAS" to "SENSITIVITY", "Tekan tombol sekarang…" to "Press a key now…", "Ubah tombol keyboard" to "Change keyboard key", "JENIS" to "TYPE", "Klik" to "Click",
         "Tahan" to "Hold", "Repetitif" to "Repeat", "Double klik" to "Double click", "Makro" to "Macro",
         "Jeda ulang" to "Repeat delay", "Hapus tombol ini" to "Delete this key", "Hapus" to "Delete",
         "Tutup" to "Close", "KAMERA / LIHAT" to "CAMERA / LOOK", "JOYSTICK WASD" to "WASD JOYSTICK",

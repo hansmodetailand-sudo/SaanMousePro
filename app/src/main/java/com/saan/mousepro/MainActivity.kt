@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         immersive(window)
 
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(T.BG)
+            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(T.BG)
         }
         root.setOnApplyWindowInsetsListener { v, ins ->
             var l = 0; var r = 0
@@ -103,45 +103,56 @@ class MainActivity : Activity() {
         }
 
         pageHost = FrameLayout(this)
-        pages = arrayOf(homePage(), accountPage(), settingsPage())
+        pages = arrayOf(homePage(), connectionPage(), settingsPage())
         pages.forEach { pageHost.addView(it, FrameLayout.LayoutParams(-1, -1)); it.visibility = View.GONE }
         pages[0].visibility = View.VISIBLE
-        root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(View(this).apply { setBackgroundColor(T.LINE) }, LinearLayout.LayoutParams(-1, 1))
-        root.addView(navBar(), LinearLayout.LayoutParams(-1, dp(52)))
+        root.addView(pageHost, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(rail(), LinearLayout.LayoutParams(dp(86), -1).apply { setMargins(0, dp(10), dp(10), dp(10)) })
         setContentView(root)
         tab = 0; styleNav()
         refresh(); updateChips()
 
         pages[0].apply {
-            alpha = 0f; translationY = dp(18).toFloat()
-            animate().alpha(1f).translationY(0f).setDuration(380).setInterpolator(DecelerateInterpolator()).start()
+            alpha = 0f; translationX = -dp(18).toFloat()
+            animate().alpha(1f).translationX(0f).setDuration(380).setInterpolator(DecelerateInterpolator()).start()
         }
     }
 
-    private fun navBar(): View {
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(T.BG) }
-        val defs = listOf("Mulai Game" to Icons.GAME, "Akun Saya" to Icons.USER, "Pengaturan" to Icons.GEAR)
+    /** Menu di kanan: kotak hitam panjang ke bawah dengan garis tepi putih tipis. */
+    private fun rail(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = rounded(0xFF000000.toInt(), dpf(18f), 0x66FFFFFF, dp(1))
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+        }
+        val defs = listOf("Mulai Game" to Icons.GAME, "Connection" to Icons.USER, "Pengaturan" to Icons.GEAR)
         val list = ArrayList<LinearLayout>()
         defs.forEachIndexed { i, (name, icon) ->
             val item = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-                tag = icon
-                addView(IconView(this@MainActivity, icon, Color.WHITE, 22))
-                addView(txt(this@MainActivity, name, 14f, Color.WHITE, true).apply { setPadding(dp(10), 0, 0, 0) })
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                addView(IconView(this@MainActivity, icon, Color.WHITE, 26))
+                addView(txt(this@MainActivity, name, 9.5f, Color.WHITE, true).apply {
+                    gravity = Gravity.CENTER; isSingleLine = true; setPadding(0, dp(3), 0, 0)
+                })
                 setOnClickListener { selectTab(i) }
             }
-            list.add(item); bar.addView(item, LinearLayout.LayoutParams(0, -1, 1f))
+            list.add(item); box.addView(item, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(4) })
         }
         navItems = list
-        return bar
+        // tombol + di bawah Pengaturan: tambah game
+        box.addView(txt(this, "+", 34f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xFF111111.toInt(), dpf(14f), 0x66FFFFFF, dp(1))
+            setOnClickListener { showAddGame() }; pressFx()
+        }, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(2) })
+        return box
     }
 
     private fun styleNav() {
         navItems.forEachIndexed { i, it ->
             val on = i == tab
-            it.setBackgroundColor(if (on) accent.withAlpha(0xFF).let { a -> blend(T.BG, a, .55f) } else T.BG)
-            val col = if (on) Color.WHITE else T.SUB
+            it.background = if (on) rounded(0xFF111111.toInt(), dpf(12f), accent, dp(2)) else null
+            val col = if (on) accent else Color.WHITE
             (it.getChildAt(0) as IconView).apply { color = col; invalidate() }
             (it.getChildAt(1) as TextView).setTextColor(col)
         }
@@ -152,8 +163,8 @@ class MainActivity : Activity() {
         val old = pages[tab]; val nw = pages[i]
         tab = i; styleNav()
         old.animate().alpha(0f).setDuration(130).withEndAction { old.visibility = View.GONE; old.alpha = 1f }.start()
-        nw.visibility = View.VISIBLE; nw.alpha = 0f; nw.translationY = dp(14).toFloat()
-        nw.animate().alpha(1f).translationY(0f).setDuration(260).setStartDelay(90)
+        nw.visibility = View.VISIBLE; nw.alpha = 0f; nw.translationX = -dp(14).toFloat()
+        nw.animate().alpha(1f).translationX(0f).setDuration(260).setStartDelay(90)
             .setInterpolator(DecelerateInterpolator()).start()
         refresh(); updateChips()
     }
@@ -206,21 +217,8 @@ class MainActivity : Activity() {
         head.addView(chipBox(Icons.KEYMAP, kbChip!!), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
         col.addView(head, LinearLayout.LayoutParams(-1, -2))
 
-        val add = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = rounded(T.SURF, dpf(20f), T.LINE, dp(1))
-            setPadding(dp(18), dp(10), dp(20), dp(10))
-            addView(txt(this@MainActivity, "+", 20f, accent, true))
-            addView(txt(this@MainActivity, "Tambah Game", 14f, T.TEXT, true).apply {
-                letterSpacing = .06f; setPadding(dp(10), 0, 0, 0)
-            })
-            setOnClickListener { showAddGame() }
-            pressFx()
-        }
-        col.addView(add, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(14) })
-
         val center = FrameLayout(this)
-        emptyTv = txt(this, "Belum ada game.\nTekan \"Tambah Game\" lalu pilih game yang ingin dimainkan.", 14f, T.SUB)
+        emptyTv = txt(this, "Belum ada game.\nTekan tombol + di menu kanan lalu pilih game yang ingin dimainkan.", 14f, T.SUB)
             .apply { gravity = Gravity.CENTER }
         center.addView(emptyTv, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         gamesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -244,31 +242,20 @@ class MainActivity : Activity() {
             val icon = try { pm.getApplicationIcon(pkg) } catch (e: Exception) { null }
             if (name == null) continue
             val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                background = rounded(T.SURF, dpf(22f), T.LINE, dp(1))
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 setOnLongClickListener { confirmRemove(pkg, name); true }
             }
-            val top = FrameLayout(this)
-            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            inner.addView(ImageView(this).apply { setImageDrawable(icon) },
-                LinearLayout.LayoutParams(dp(68), dp(68)).apply { topMargin = dp(26) })
-            inner.addView(txt(this, name, 17f, T.TEXT, true).apply { gravity = Gravity.CENTER; isSingleLine = true
-                setPadding(dp(10), 0, dp(10), 0); ellipsize = android.text.TextUtils.TruncateAt.END },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-            top.addView(inner, FrameLayout.LayoutParams(-1, -1))
-            top.addView(txt(this, "✕", 14f, T.SUB, true).apply {
-                gravity = Gravity.CENTER; setOnClickListener { confirmRemove(pkg, name) }
-            }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
-            card.addView(top, LinearLayout.LayoutParams(-1, 0, 1f))
-            card.addView(txt(this, "Mulai Game", 15f, Color.WHITE, true).apply {
+            card.addView(ImageView(this).apply { setImageDrawable(icon); setOnClickListener { startGame(pkg) } },
+                LinearLayout.LayoutParams(dp(92), dp(92)))
+            card.addView(txt(this, name, 16f, T.TEXT, true).apply {
+                gravity = Gravity.CENTER; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            card.addView(txt(this, "Mulai Game", 14f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
-                background = rounded(blend(T.SURF, accent, .5f), 0f).also {
-                    it.cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, dpf(22f), dpf(22f), dpf(22f), dpf(22f))
-                }
-                setOnClickListener { startGame(pkg) }
-                pressFx()
-            }, LinearLayout.LayoutParams(-1, dp(48)))
-            gamesRow.addView(card, LinearLayout.LayoutParams(dp(190), dp(210)).apply { setMargins(dp(8), 0, dp(8), 0) })
+                background = rounded(accent, dpf(22f))
+                setOnClickListener { startGame(pkg) }; pressFx()
+            }, LinearLayout.LayoutParams(dp(160), dp(44)).apply { topMargin = dp(12) })
+            gamesRow.addView(card, LinearLayout.LayoutParams(dp(190), -2).apply { setMargins(dp(8), 0, dp(8), 0) })
             card.alpha = 0f; card.scaleX = .9f; card.scaleY = .9f
             card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320).start()
         }
@@ -376,31 +363,28 @@ class MainActivity : Activity() {
         background = rounded(T.SURF, dpf(20f), T.LINE, dp(1))
     }
 
-    private fun accountPage(): View {
+    private var shizukuTv: TextView? = null
+    private var wifiTv: TextView? = null
+    private var rootTv: TextView? = null
+    @Volatile private var rootState = "belum dicek"
+
+    private fun dotRow(title: String): Pair<LinearLayout, TextView> {
+        val box = card()
+        box.addView(txt(this, title, 11f, accent, true).apply { letterSpacing = .14f })
+        val tv = txt(this, "", 14f, T.TEXT).apply { setPadding(0, dp(8), 0, dp(6)); setLineSpacing(0f, 1.15f) }
+        box.addView(tv)
+        return box to tv
+    }
+
+    private fun connectionPage(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(dp(24), dp(20), dp(24), dp(20))
         }
-        val left = card().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        left.addView(txt(this, p.userName.take(1).uppercase().ifBlank { "P" }, 30f, T.BG, true).apply {
-            gravity = Gravity.CENTER; background = oval(accent)
-        }, LinearLayout.LayoutParams(dp(76), dp(76)))
-        val nm = txt(this, p.userName, 20f, T.TEXT, true)
-        left.addView(nm, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
-        left.addView(txt(this, "Saan Mouse Pro v2.0", 12f, T.SUB))
-        left.addView(actionButton(this, "Ubah nama", accent, false) {
-            val et = textField(this, "Nama", p.userName)
-            AlertDialog.Builder(this).setTitle(tr("Ubah nama")).setView(et)
-                .setPositiveButton(tr("Simpan")) { _, _ ->
-                    val v = et.text.toString().trim()
-                    if (v.isNotEmpty()) { p.userName = v; Store.save(this); recreate() }
-                }.setNegativeButton(tr("Batal"), null).show()
-        }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(16) })
-        root.addView(left, LinearLayout.LayoutParams(dp(210), -2))
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        val right = card()
-        right.addView(txt(this, "IZIN & STATUS", 11f, accent, true).apply { letterSpacing = .14f })
-        statusTv = txt(this, "", 14f, T.TEXT).apply { setPadding(0, dp(10), 0, dp(6)); setLineSpacing(0f, 1.2f) }
-        right.addView(statusTv)
+        // Shizuku
+        val (shBox, shTv) = dotRow("KONEKSI SHIZUKU"); shizukuTv = shTv
         val b1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         b1.addView(actionButton(this, "Izinkan Shizuku", accent, true) {
             try {
@@ -408,27 +392,75 @@ class MainActivity : Activity() {
                 else Shizuku.requestPermission(1)
             } catch (e: Throwable) { toast("Shizuku tidak tersedia") }
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        b1.addView(actionButton(this, "Izinkan Overlay", accent, true) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        b1.addView(actionButton(this, "Buka Shizuku", accent, false) {
+            val i = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+            if (i != null) startActivity(i) else toast("Aplikasi Shizuku belum terpasang")
         }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(10) })
-        right.addView(b1)
-        svcTv = txt(this, "", 14f, T.TEXT).apply { setPadding(0, dp(16), 0, dp(6)) }
-        right.addView(svcTv)
-        right.addView(actionButton(this, "Hentikan layanan Saan", accent, false, danger = true) {
+        shBox.addView(b1)
+        left.addView(shBox)
+
+        // Wireless debugging
+        val (wBox, wTv) = dotRow("WIRELESS DEBUGGING"); wifiTv = wTv
+        wBox.addView(txt(this, "Shizuku di Android 11+ bisa dijalankan lewat Wireless debugging tanpa komputer:\n" +
+            "1. Aktifkan Wireless debugging di Opsi pengembang.\n2. Buka Shizuku → Mulai lewat Wireless debugging → ikuti langkahnya.\n" +
+            "3. Kembali ke sini, tekan Izinkan Shizuku.", 11f, T.SUB).apply { setPadding(0, 0, 0, dp(8)) })
+        val b2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        b2.addView(actionButton(this, "Opsi pengembang", accent, true) {
+            try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+            catch (e: Throwable) { toast("Tidak bisa membuka Opsi pengembang") }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        b2.addView(actionButton(this, "Buka Shizuku", accent, false) {
+            val i = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+            if (i != null) startActivity(i) else toast("Aplikasi Shizuku belum terpasang")
+        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(10) })
+        wBox.addView(b2)
+        left.addView(wBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+
+        // Root
+        val (rBox, rTv) = dotRow("IZIN ROOT"); rootTv = rTv
+        rBox.addView(txt(this, "Kalau HP kamu di-root, Shizuku bisa dijalankan langsung dengan root (buka Shizuku → Mulai).",
+            11f, T.SUB).apply { setPadding(0, 0, 0, dp(8)) })
+        rBox.addView(actionButton(this, "Cek izin root", accent, true) {
+            rootState = "memeriksa…"; refresh()
+            Thread {
+                rootState = try {
+                    val pr = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+                    val out = pr.inputStream.bufferedReader().readText()
+                    pr.waitFor()
+                    if (out.contains("uid=0")) "tersedia ✓" else "ditolak"
+                } catch (e: Throwable) { "tidak tersedia" }
+                runOnUiThread { refresh() }
+            }.start()
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        right.addView(rBox)
+
+        // Overlay & layanan
+        val ov = card()
+        ov.addView(txt(this, "IZIN & LAYANAN", 11f, accent, true).apply { letterSpacing = .14f })
+        statusTv = txt(this, "", 14f, T.TEXT).apply { setPadding(0, dp(8), 0, dp(6)); setLineSpacing(0f, 1.15f) }
+        ov.addView(statusTv)
+        ov.addView(actionButton(this, "Izinkan Overlay", accent, true) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        svcTv = txt(this, "", 14f, T.TEXT).apply { setPadding(0, dp(12), 0, dp(6)) }
+        ov.addView(svcTv)
+        ov.addView(actionButton(this, "Hentikan layanan Saan", accent, false, danger = true) {
             stopService(Intent(this, OverlayService::class.java)); refresh()
         }, LinearLayout.LayoutParams(-1, dp(44)))
         crashTv = txt(this, "", 10f, T.SUB).apply { setPadding(0, dp(14), 0, dp(6)) }
-        right.addView(crashTv)
+        ov.addView(crashTv)
         crashBtns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         crashBtns.addView(actionButton(this, "Salin log", accent, false) {
-            val t = Crash.read(this) ?: return@actionButton
-            (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                .setPrimaryClip(android.content.ClipData.newPlainText("log", t))
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("log", Crash.read(this) ?: ""))
             toast("Log disalin")
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }, LinearLayout.LayoutParams(0, dp(40), 1f))
         crashBtns.addView(actionButton(this, "Hapus log", accent, false) { Crash.clear(this); refresh() },
-            LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(10) })
-        right.addView(crashBtns)
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(10) })
+        ov.addView(crashBtns)
+        right.addView(ov, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+
+        root.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(16) })
         return scrollPage(root)
     }
@@ -511,7 +543,13 @@ class MainActivity : Activity() {
             }
         } catch (_: Throwable) { "tidak tersedia" }
         val ov = if (Settings.canDrawOverlays(this)) "aktif ✓" else "belum aktif"
-        st.text = "Shizuku: ${tr(sh)}\nOverlay: ${tr(ov)}"
+        st.text = "Overlay: ${tr(ov)}"
+        val adbOn = try { Settings.Global.getInt(contentResolver, "adb_enabled", 0) == 1 } catch (_: Throwable) { false }
+        val wifiOn = try { Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1 } catch (_: Throwable) { false }
+        shizukuTv?.text = "Shizuku: ${tr(sh)}"
+        wifiTv?.text = "Wireless debugging: " + tr(if (wifiOn) "aktif ✓" else "belum aktif") +
+            "\nUSB debugging: " + tr(if (adbOn) "aktif ✓" else "belum aktif")
+        rootTv?.text = "Root: " + tr(rootState)
         svcTv?.text = tr("Layanan Saan: ") + tr(if (OverlayService.instance != null) "berjalan ✓" else "berhenti")
         val log = Crash.read(this)
         crashTv?.text = if (log == null) tr("Log kesalahan: tidak ada") else tr("LOG KESALAHAN TERAKHIR:\n") + log.take(1200)

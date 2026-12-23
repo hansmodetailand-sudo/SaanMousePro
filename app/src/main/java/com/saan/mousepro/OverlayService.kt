@@ -432,17 +432,14 @@ class OverlayService : Service(), Host {
     /** Tahan tombol refresh: kursor mouse muncul (tangkapan dilepas) dan kamera berhenti. */
     private fun refreshDown() {
         eng.pauseCamera()
-        releasing = true
-        try { root.releasePointerCapture() } catch (_: Throwable) {}
+        eng.setCursorMode(true)   // kursor Saan muncul di tengah; klik kiri = sentuhan jari di game
     }
 
     /** Lepas tombol refresh: kembali ke mode kamera dari tengah. */
     private fun refreshUp() {
+        eng.setCursorMode(false)
         eng.refreshMouse()
-        ui.postDelayed({
-            releasing = false
-            if (mode != 0) { try { root.requestPointerCapture() } catch (_: Throwable) {} }
-        }, 30)
+        try { root.requestPointerCapture() } catch (_: Throwable) {}
     }
 
     private fun refreshMouse() {

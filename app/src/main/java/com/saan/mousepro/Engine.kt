@@ -128,8 +128,8 @@ class Engine(ctx: Context, val p: Profile) {
     }
 
     /** Jangkauan 'jari' kamera. Dibuat lebar supaya jarang perlu dikembalikan ke tengah (itu yang terasa macet). */
-    private fun effH() = minOf(p.camRange * 1.8f, p.camX - .45f, .97f - p.camX).coerceAtLeast(.05f)
-    private fun effV() = minOf(effH() * sw / sh, p.camY - .06f, .94f - p.camY).coerceAtLeast(.05f)
+    private fun effH() = p.camH()
+    private fun effV() = p.camV(sw.toFloat() / sh)
 
     /** Tombol refresh ditahan: angkat 'jari' kamera. */
     fun pauseCamera() {
@@ -146,9 +146,13 @@ class Engine(ctx: Context, val p: Profile) {
         val k = p.mouseSpeed * boost
         cx += dx * p.sensX * ads * k / sw
         cy += dy * p.sensY * ads * k * (if (p.invertY) -1 else 1) / sh
-        if (abs(cx - p.camX) > effH() || abs(cy - p.camY) > effV()) {
-            t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy)
-        } else t(1, 1, cx, cy)
+        // keluar jangkauan: jari diangkat lalu disentuh lagi di sisi seberang (bukan di tengah),
+        // supaya gerakan searah bisa lanjut jauh sebelum perlu dikembalikan lagi
+        val eh = effH(); val ev = effV()
+        var over = false
+        if (cx - p.camX > eh) { cx = p.camX - eh * .8f; over = true } else if (cx - p.camX < -eh) { cx = p.camX + eh * .8f; over = true }
+        if (cy - p.camY > ev) { cy = p.camY - ev * .8f; over = true } else if (cy - p.camY < -ev) { cy = p.camY + ev * .8f; over = true }
+        if (over) { t(2, 1, 0f, 0f); t(0, 1, cx, cy) } else t(1, 1, cx, cy)
     }
 
     // ---- mode kursor (untuk menu game) ----

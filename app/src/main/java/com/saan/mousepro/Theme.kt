@@ -17,10 +17,10 @@ import android.widget.TextView
 import java.io.File
 
 object T {
-    val BG = 0xFF0E1517.toInt()
-    val SURF = 0xFF172125.toInt()
-    val SURF2 = 0xFF1F2B30.toInt()
-    val LINE = 0xFF2B3A40.toInt()
+    val BG = 0xFF000000.toInt()
+    val SURF = 0xFF0C0C0C.toInt()
+    val SURF2 = 0xFF161616.toInt()
+    val LINE = 0xFF333333.toInt()
     val TEXT = 0xFFE8EEF0.toInt()
     val SUB = 0xFF8A9AA0.toInt()
     val DANGER = 0xFFFF4D5E.toInt()
