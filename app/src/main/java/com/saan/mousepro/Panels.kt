@@ -533,6 +533,18 @@ object Panels {
         body.addView(chipRow(c, a, fs.map { "$it" }, fs.indexOf(p.recFps).coerceAtLeast(0)) { p.recFps = fs[it]; h.save() })
         body.addView(section(c, "AUDIO", a))
         body.addView(chipRow(c, a, listOf("Audio internal", "Internal + mikrofon"), p.recAudio) { p.recAudio = it; h.save() })
+        body.addView(section(c, "TOMBOL REKAM CEPAT", a))
+        val waiting = Bus.keyCapture != null
+        body.addView(actionButton(c, if (waiting) "Tekan tombol keyboard… (Esc = batal)" else
+            "Tombol rekam  [${if (p.kRecord < 0) "-" else label(p.kRecord)}]", a, !waiting) {
+            Bus.keyCapture = { k -> p.kRecord = k; h.save(); h.reopenPanel() }
+            h.reopenPanel()
+        }, LinearLayout.LayoutParams(-1, c.dp(40)))
+        if (p.kRecord >= 0) body.addView(txt(c, "Hapus tombol", 11f, T.DANGER).apply {
+            setPadding(0, c.dp(8), 0, c.dp(4)); setOnClickListener { p.kRecord = -1; h.save(); h.reopenPanel() }
+        })
+        body.addView(txt(c, "Saat main, tekan tombol ini untuk mulai/berhenti rekam. Android tetap menampilkan izin rekam layar (ketuk Mulai) setiap kali mulai merekam.",
+            11f, T.SUB).apply { setPadding(0, c.dp(4), 0, c.dp(4)) })
         val on = h.recState() == 1
         body.addView(actionButton(c, if (on) "BERHENTI REKAM" else "MULAI REKAM", a, !on, danger = on) {
             if (on) h.stopRecord() else h.startRecord()

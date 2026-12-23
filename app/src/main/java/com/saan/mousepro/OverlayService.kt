@@ -204,11 +204,14 @@ class OverlayService : Service(), Host {
                 return true
             }
             if (mode == 2) {
+                val cap = Bus.keyCapture
+                if (cap != null) { Bus.keyCapture = null; if (k != KeyEvent.KEYCODE_ESCAPE) cap(k) else reopenPanel(); return true }
                 if (k == KeyEvent.KEYCODE_ESCAPE) { backUi(); return true }
                 editor?.onKey(k); return true
             }
             if (mode == 1 && e.repeatCount == 0) {
                 if (p.kRefresh >= 0 && k == p.kRefresh) { refreshDown(); return true }
+                if (p.kRecord >= 0 && k == p.kRecord) { if (recState() == 1) stopRecord() else startRecord(); return true }
                 if (k == p.kCursor) { eng.toggleCursor(); return true }
                 eng.key(k, true)
             }
@@ -217,6 +220,7 @@ class OverlayService : Service(), Host {
 
         override fun onKeyUp(k: Int, e: KeyEvent): Boolean {
             if (mode == 1 && p.kRefresh >= 0 && k == p.kRefresh) { refreshUp(); return true }
+            if (p.kRecord >= 0 && k == p.kRecord) return true
             if (mode == 1 && k != p.kCursor) eng.key(k, false)
             return true
         }

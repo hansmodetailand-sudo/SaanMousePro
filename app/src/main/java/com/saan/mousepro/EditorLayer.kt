@@ -520,7 +520,6 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * d; paint.color = a.withAlpha(150)
             paint.pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
             val ch = p.camH(); val cv = p.camV(width.toFloat() / height)
-            c.drawRect((p.camX - ch) * width, (p.camY - cv) * height, (p.camX + ch) * width, (p.camY + cv) * height, paint)
             c.drawCircle(p.analogX * width, p.analogY * height, p.analogR * width, paint)
             paint.pathEffect = null
 
