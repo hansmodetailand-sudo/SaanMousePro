@@ -318,6 +318,9 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 popup.addView(txt(context, "Atur sensitivitas X / Y dengan tombol panah ▲ ▼ di samping CAM.", 11f, T.SUB)
                     .apply { setPadding(0, 0, 0, dp(4)) })
                 popup.addView(slider("Akselerasi", 0f, 10f, p.accel, { "%.1f".format(it) }) { p.accel = it })
+                popup.addView(slider("Luas area kamera (tidak terlihat)", .05f, .30f, p.camRange, { "%.2f".format(it) }) { p.camRange = it })
+                popup.addView(toggleRow(context, a, "Anti-freeze view (Free Fire)", "Beri jeda singkat saat jari kamera dipindah", p.antiFreeze) { p.antiFreeze = it; h.save() })
+                popup.addView(slider("Lepas-ulang berkala (ms, 0 = mati)", 0f, 2000f, p.relMs.toFloat(), { "${it.toInt()}" }) { p.relMs = (it / 50f).toInt() * 50 })
             }
         }
         animatePanel()
@@ -519,7 +522,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             // area kamera & joystick
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * d; paint.color = a.withAlpha(150)
             paint.pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
-            val ch = p.camH(); val cv = p.camV()
+            val ch = p.camH(); val cv = p.camV(width.toFloat() / height)
             c.drawCircle(p.analogX * width, p.analogY * height, p.analogR * width, paint)
             paint.pathEffect = null
 

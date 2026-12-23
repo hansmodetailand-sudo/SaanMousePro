@@ -40,6 +40,7 @@ data class Profile(
     var sound: Boolean = true, var soundVol: Float = 0.8f, var showOverlay: Boolean = false,
     // mouse
     var mouseSpeed: Float = 1f, var hz: Int = 500, var accel: Float = 0f,
+    var antiFreeze: Boolean = true, var relMs: Int = 0,
     var pointerSize: Float = 1f, var pointerStyle: Int = 0, var pointerColor: Int = 4, var pointerVer: Int = 0,
     // bidik
     var crossOn: Boolean = false, var crossStyle: Int = 0, var crossSize: Float = 28f,
@@ -51,7 +52,7 @@ data class Profile(
     var kbStyle: Int = 0, var kbColor: Int = 0, var kbScale: Float = 1f,
     var kbX: Float = .25f, var kbY: Float = .8f, var kbAlpha: Float = .9f,
     // aplikasi
-    var userName: String = "Pemain", var games: MutableList<String> = mutableListOf(), var curGame: String = "",
+    var userName: String = "Pemain", var games: MutableList<String> = mutableListOf(),
     var kCursor: Int = 57, var kMenu: Int = 68, var kSensi: Int = -1, var sensAlt: Float = .5f,
     var ptrStyle: Int = 0, var mouseRot: Int = 0, var lang: Int = 0, var playMs: Long = 0L, var fpsPos: Int = 0, var fpsX: Float = 0f, var kRefresh: Int = -1, var kRecord: Int = -1, var soundType: Int = 0, var recW: Int = 720, var recBitrate: Int = 0, var recFps: Int = 30, var recAudio: Int = 0, var ballX: Int = -1, var ballY: Int = -1,
     var active: Int = 0, var slots: MutableList<Config> = mutableListOf(),
@@ -214,6 +215,6 @@ object Crash {
 }
 
 
-/** Jangkauan (setengah lebar) geseran 'jari' kamera. Lebar, supaya jarang dikembalikan ke tengah. */
-fun Profile.camH(): Float = minOf(.25f, camX - .40f, .97f - camX).coerceAtLeast(.03f)
-fun Profile.camV(): Float = minOf(.30f, camY - .06f, .94f - camY).coerceAtLeast(.03f)
+/** Jangkauan (setengah lebar) 'jari' kamera, dibuat lebar supaya jarang dikembalikan ke tengah. */
+fun Profile.camH(): Float = minOf(camRange * 1.3f, camX - .45f, .92f - camX).coerceAtLeast(.03f)
+fun Profile.camV(ratio: Float): Float = minOf(camRange * 1.8f, camY - .14f, .84f - camY).coerceAtLeast(.03f)

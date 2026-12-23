@@ -193,8 +193,6 @@ class OverlayService : Service(), Host {
 
         override fun onPointerCaptureChange(hasCapture: Boolean) {
             super.onPointerCaptureChange(hasCapture)
-            // terima tiap laporan mouse langsung, tidak ditumpuk per frame layar (penyebab gerakan tersendat)
-            if (hasCapture && Build.VERSION.SDK_INT >= 30) requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_TRACKBALL)
             // tangkapan mouse hilang sendiri (mis. jendela game merebut fokus) -> ambil lagi supaya kursor HP tidak muncul
             if (!hasCapture && mode != 0 && !releasing) postDelayed({ if (mode != 0 && !releasing) requestPointerCapture() }, 120)
         }
@@ -239,7 +237,7 @@ class OverlayService : Service(), Host {
             if (e.actionMasked == MotionEvent.ACTION_SCROLL) {
                 val c = if (e.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0) M_WUP else M_WDN
                 eng.key(c, true); eng.key(c, false)
-            } else if (isMotion(e)) {
+            } else {
                 var dx = e.x; var dy = e.y
                 for (i in 0 until e.historySize) { dx += e.getHistoricalX(i); dy += e.getHistoricalY(i) }
                 if (dx != 0f || dy != 0f) when (p.mouseRot) {
@@ -262,11 +260,6 @@ class OverlayService : Service(), Host {
             if (a != 0 && b == 0) eng.key(code, true) else if (a == 0 && b != 0) eng.key(code, false)
         }
     }
-
-    /** Saat tombol mouse ditekan/dilepas, Android mengulang delta yang sama di beberapa event.
-     *  Hanya event gerak yang dihitung, supaya bidikan tidak meloncat ketika menembak. */
-    private fun isMotion(e: MotionEvent) =
-        e.actionMasked == MotionEvent.ACTION_MOVE || e.actionMasked == MotionEvent.ACTION_HOVER_MOVE
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -489,11 +482,8 @@ class OverlayService : Service(), Host {
             try { uiLayer.dispatchGenericMotionEvent(ev) } catch (_: Throwable) {} finally { ev.recycle() }
             return
         }
-        var dx = 0f; var dy = 0f
-        if (isMotion(e)) {
-            dx = e.x; dy = e.y
-            for (i in 0 until e.historySize) { dx += e.getHistoricalX(i); dy += e.getHistoricalY(i) }
-        }
+        var dx = e.x; var dy = e.y
+        for (i in 0 until e.historySize) { dx += e.getHistoricalX(i); dy += e.getHistoricalY(i) }
         val (rx, ry) = when (p.mouseRot) { 1 -> -dy to dx; 2 -> -dx to -dy; 3 -> dy to -dx; else -> dx to dy }
         val k = p.mouseSpeed.coerceAtLeast(.3f)
         vx = (vx + rx * k).coerceIn(0f, root.width.toFloat().coerceAtLeast(1f))

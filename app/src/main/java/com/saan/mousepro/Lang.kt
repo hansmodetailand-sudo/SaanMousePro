@@ -5,7 +5,6 @@ object Lang {
     @Volatile var en = false
 
     private val d: Map<String, String> = mapOf(
-        "GAME AKTIF" to "ACTIVE GAME", "SIAP DIMAINKAN" to "READY TO PLAY", "›  MULAI" to "›  START",
         "Mulai Game" to "Games", "Akun Saya" to "My Account", "Pengaturan" to "Settings",
         "Tambah Game" to "Add Game", "Keyboard & mouse mapper" to "Keyboard & mouse mapper",
         "PILIH GAME" to "CHOOSE GAME", "Cari aplikasi…" to "Search apps…", "Hapus game?" to "Remove game?",

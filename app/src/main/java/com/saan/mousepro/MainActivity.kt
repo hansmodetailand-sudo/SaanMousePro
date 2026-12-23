@@ -6,13 +6,10 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.drawable.AdaptiveIconDrawable
-import android.graphics.drawable.Drawable
 import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
@@ -215,133 +212,60 @@ class MainActivity : Activity() {
         titles.addView(txt(this, "SAAN MOUSE PRO", 18f, T.TEXT, true).apply { letterSpacing = .1f })
         titles.addView(txt(this, "Keyboard & mouse mapper", 12f, T.SUB))
         head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        mouseChip = statusChip(Icons.MOUSE); kbChip = statusChip(Icons.KEYMAP)
+        head.addView(chipBox(Icons.MOUSE, mouseChip!!))
+        head.addView(chipBox(Icons.KEYMAP, kbChip!!), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
         col.addView(head, LinearLayout.LayoutParams(-1, -2))
-
-        gamesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        col.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false; addView(gamesRow)
-        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
 
         val center = FrameLayout(this)
         emptyTv = txt(this, "Belum ada game.\nTekan tombol + di menu kanan lalu pilih game yang ingin dimainkan.", 14f, T.SUB)
             .apply { gravity = Gravity.CENTER }
         center.addView(emptyTv, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        center.addView(gameCard(), FrameLayout.LayoutParams(-1, -1))
-        col.addView(center, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        gamesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        center.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(gamesRow, FrameLayout.LayoutParams(-2, -1))
+            isFillViewport = true
+        }, FrameLayout.LayoutParams(-1, -1))
+        col.addView(center, LinearLayout.LayoutParams(-1, 0, 1f))
         page.addView(col, FrameLayout.LayoutParams(-1, -1))
         renderGames()
         return page
     }
 
-    private lateinit var gameBox: LinearLayout
-    private lateinit var artBg: ImageView
-    private lateinit var artIcon: ImageView
-    private lateinit var gameName: TextView
-
-    /** Kartu game besar: gambar game memenuhi latar, ikon kecil di tengah, tombol MULAI di bawah. */
-    private fun gameCard(): View {
-        gameBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(0xFF0E0E12.toInt(), dpf(14f), T.LINE, dp(1))
-            clipToOutline = true
-        }
-        val art = FrameLayout(this).apply { clipChildren = true }
-        artBg = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            scaleX = 1.15f; scaleY = 1.15f   // sedikit diperbesar supaya sudut bulat ikon tidak terlihat
-        }
-        art.addView(artBg, FrameLayout.LayoutParams(-1, -1))
-        art.addView(View(this).apply { setBackgroundColor(0x8C08080C.toInt()) }, FrameLayout.LayoutParams(-1, -1))
-
-        val frame = FrameLayout(this).apply { background = rounded(0xAA101014.toInt(), dpf(10f), 0x33FFFFFF, dp(1)) }
-        artIcon = ImageView(this)
-        frame.addView(artIcon, FrameLayout.LayoutParams(dp(68), dp(68), Gravity.CENTER))
-        art.addView(frame, FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
-
-        val status = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        mouseChip = statusChip(Icons.MOUSE); kbChip = statusChip(Icons.KEYMAP)
-        status.addView(statusRow(Icons.MOUSE, "MOUSE", mouseChip!!))
-        status.addView(statusRow(Icons.KEYMAP, "KEYBOARD", kbChip!!))
-        art.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(10), dp(14), 0) })
-
-        art.addView(TextView(this).apply {
-            text = "✕"; textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); background = rounded(0x99000000.toInt(), dpf(6f), 0x66FFFFFF, dp(1))
-            setOnClickListener { confirmRemove(p.curGame, gameName.text.toString()) }; pressFx()
-        }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(10), 0, 0) })
-        gameBox.addView(art, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(8), dp(16), dp(10))
-        }
-        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        info.addView(txt(this, "GAME AKTIF", 9f, T.SUB, true).apply { letterSpacing = .16f })
-        gameName = txt(this, "", 20f, Color.WHITE, true).apply {
-            letterSpacing = .06f; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        info.addView(gameName)
-        info.addView(txt(this, "SIAP DIMAINKAN", 9f, T.SUB, true).apply { letterSpacing = .16f })
-        bar.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(txt(this, "›  MULAI", 14f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; letterSpacing = .14f
-            background = rounded(accent, dpf(6f))
-            setOnClickListener { startGame(p.curGame) }; pressFx()
-        }, LinearLayout.LayoutParams(dp(150), dp(48)))
-        gameBox.addView(bar, LinearLayout.LayoutParams(-1, -2))
-        return gameBox
-    }
-
-    private fun statusRow(icon: Int, label: String, value: TextView): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(2), 0, dp(2))
-        addView(IconView(this@MainActivity, icon, T.SUB, 14).apply { tag = "ic" })
-        addView(txt(this@MainActivity, label, 10f, T.TEXT, true).apply { letterSpacing = .12f; setPadding(dp(6), 0, dp(8), 0) })
-        addView(value.apply { textSize = 10f })
-    }
-
-    /** Gambar latar dari ikon game, dibuat besar dan agak lembut. */
-    private fun backdrop(icon: Drawable): Bitmap {
-        val n = 512
-        val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(0xFF0E0E12.toInt())
-        if (icon is AdaptiveIconDrawable) {
-            // lapisan asli tanpa potongan bentuk ikon
-            for (layer in listOfNotNull(icon.background, icon.foreground)) {
-                layer.setBounds(-n / 4, -n / 4, n + n / 4, n + n / 4); layer.draw(c)
-            }
-        } else { icon.setBounds(0, 0, n, n); icon.draw(c) }
-        val small = Bitmap.createScaledBitmap(bmp, 96, 96, true)
-        return Bitmap.createScaledBitmap(small, n, n, true)
-    }
-
     private fun renderGames() {
         gamesRow.removeAllViews()
-        val pm = packageManager
-        val installed = p.games.filter { try { pm.getApplicationInfo(it, 0); true } catch (e: Exception) { false } }
-        emptyTv.visibility = if (installed.isEmpty()) View.VISIBLE else View.GONE
-        gameBox.visibility = if (installed.isEmpty()) View.GONE else View.VISIBLE
-        if (installed.isEmpty()) return
-        if (p.curGame !in installed) p.curGame = installed.first()
-
-        // lebih dari satu game: deretan ikon kecil untuk memilih
-        if (installed.size > 1) for (pkg in installed) {
-            gamesRow.addView(ImageView(this).apply {
-                try { setImageDrawable(pm.getApplicationIcon(pkg)) } catch (e: Exception) {}
-                setPadding(dp(4), dp(4), dp(4), dp(4))
-                background = if (pkg == p.curGame) rounded(0xFF111111.toInt(), dpf(10f), accent, dp(2)) else null
-                setOnClickListener { p.curGame = pkg; Store.save(this@MainActivity); renderGames() }; pressFx()
-            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(8) })
+        emptyTv.visibility = if (p.games.isEmpty()) View.VISIBLE else View.GONE
+        for (pkg in p.games.toList()) {
+            val pm = packageManager
+            val name = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (e: Exception) { null }
+            val icon = try { pm.getApplicationIcon(pkg) } catch (e: Exception) { null }
+            if (name == null) continue
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setOnLongClickListener { confirmRemove(pkg, name); true }
+            }
+            val iconBox = FrameLayout(this)
+            iconBox.addView(ImageView(this).apply { setImageDrawable(icon); setOnClickListener { startGame(pkg) } },
+                FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
+            iconBox.addView(TextView(this).apply {
+                text = "✕"; textSize = 14f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE); background = rounded(0xFF000000.toInt(), dpf(4f), 0xCCFFFFFF.toInt(), dp(1))
+                setOnClickListener { confirmRemove(pkg, name) }; pressFx()
+            }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
+            card.addView(iconBox, LinearLayout.LayoutParams(dp(130), dp(100)))
+            card.addView(txt(this, name, 16f, T.TEXT, true).apply {
+                gravity = Gravity.CENTER; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            card.addView(txt(this, "Mulai Game", 14f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                background = rounded(accent, dpf(22f))
+                setOnClickListener { startGame(pkg) }; pressFx()
+            }, LinearLayout.LayoutParams(dp(160), dp(44)).apply { topMargin = dp(12) })
+            gamesRow.addView(card, LinearLayout.LayoutParams(dp(190), -2).apply { setMargins(dp(8), 0, dp(8), 0) })
+            card.alpha = 0f; card.scaleX = .9f; card.scaleY = .9f
+            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320).start()
         }
-
-        val pkg = p.curGame
-        gameName.text = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().uppercase()
-        try {
-            artIcon.setImageDrawable(pm.getApplicationIcon(pkg))
-            artBg.setImageBitmap(backdrop(pm.getApplicationIcon(pkg)))
-        } catch (e: Exception) { artIcon.setImageDrawable(null); artBg.setImageDrawable(null) }
-        gameBox.alpha = 0f; gameBox.animate().alpha(1f).setDuration(260).start()
     }
 
     private fun confirmRemove(pkg: String, name: String) {
@@ -406,7 +330,7 @@ class MainActivity : Activity() {
         }
         lv.adapter = ad
         lv.setOnItemClickListener { _, _, i, _ ->
-            p.games.add(shown[i].first); p.curGame = shown[i].first; Store.save(this); renderGames(); dlg.dismiss()
+            p.games.add(shown[i].first); Store.save(this); renderGames(); dlg.dismiss()
         }
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(s: android.text.Editable?) {
