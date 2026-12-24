@@ -38,7 +38,7 @@ class CamCore(
 
     var active = false; private set
 
-    private val ALT = 90
+    private val ALT = 30   // id jari harus 0..31 (batas Android); 90 membuat sentuhan ditolak
     private val gap = 8L
 
     // ---- gerak mouse dikumpulkan lalu dikirim paling sering tiap 4 ms

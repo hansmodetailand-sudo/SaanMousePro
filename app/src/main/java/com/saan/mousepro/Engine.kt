@@ -100,7 +100,16 @@ class Engine(ctx: Context, val p: Profile) {
         val dy = (if (47 in held) 1 else 0) - (if (51 in held) 1 else 0)
         if (dx == 0 && dy == 0) return
         val l = hypot(dx.toFloat(), dy.toFloat())
-        t(1, 0, p.analogX + dx / l * p.analogR, p.analogY + dy / l * p.analogR * sw / sh)
+        val ux = dx / l; val uy = dy / l                 // arah murni: W atas, S bawah, A kiri, D kanan
+        val asp = sw.toFloat() / sh                      // supaya jarak piksel di X dan Y sama
+        // jarak geser dibuat lebih jauh dari tepi joystick (game membatasinya sendiri) supaya arah tetap lurus
+        // walau titik tengah di editor meleset sedikit; dijaga agar tetap di dalam layar tanpa mengubah arah.
+        var r = p.analogR * 2.2f
+        val vx = ux; val vy = uy * asp
+        if (vx > 0f) r = min(r, (.99f - p.analogX) / vx) else if (vx < 0f) r = min(r, (p.analogX - .01f) / -vx)
+        if (vy > 0f) r = min(r, (.99f - p.analogY) / vy) else if (vy < 0f) r = min(r, (p.analogY - .01f) / -vy)
+        r = maxOf(r, 0f)
+        t(1, 0, p.analogX + vx * r, p.analogY + vy * r)
     }
 
     private fun tap(x: Float, y: Float, hold: Long = 45) {
@@ -156,15 +165,9 @@ class Engine(ctx: Context, val p: Profile) {
 
     /** Coba aktifkan pembacaan mouse mentah di proses Shizuku (maksimal sekali tiap 3 detik). */
     private fun ensureRaw() {
-        val s = Svc.service ?: run { rawOn = false; return }
-        val now = SystemClock.uptimeMillis()
-        if (rawOn && now - rawTried < 3000) return
-        rawTried = now
-        try {
-            val r = s.rawStart()
-            rawOn = r.startsWith("OK"); rawMsg = r
-            if (!rawOn) Crash.text(ctxRef, "Mouse mentah gagal: $r\nKamera memakai jalur Android (cadangan).")
-        } catch (e: Throwable) { rawOn = false; rawMsg = "ERR " + (e.message ?: ""); }
+        // Pembacaan /dev/input dimatikan: jalur Android (pointer capture) dipakai di semua HP dan sama andalnya dengan mode kursor.
+        rawOn = false; rawMsg = "jalur Android"
+        try { Svc.service?.rawStop() } catch (_: Throwable) {}
     }
 
     private fun camOn(a: Boolean) {
@@ -256,6 +259,7 @@ class Engine(ctx: Context, val p: Profile) {
         reps.clear()
         camOn(false); core.releaseAll()
         for (i in 0..12) t(2, i, 0f, 0f)
+        t(2, 30, 0f, 0f)
         if (curId > 12) t(2, curId, 0f, 0f)
         curId = -1
         held.clear(); pid.clear(); used.clear()

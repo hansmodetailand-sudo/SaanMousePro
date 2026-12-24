@@ -534,8 +534,6 @@ class OverlayService : Service(), Host {
         eng.live = (m == 1)
         if (m == 1) {
             ui.postDelayed({ if (mode == 1) eng.enterCamera() }, 400)
-            ui.postDelayed({ if (mode == 1 && !rawNoted) { rawNoted = true
-                toast(if (eng.rawOn) "Kamera: mouse mentah AKTIF" else "Kamera: jalur cadangan (${eng.rawMsg.ifEmpty { "Shizuku belum siap" }})") } }, 900)
         }
         if (m == 0) try { root.releasePointerCapture() } catch (_: Throwable) {}
         if (m != 1 && old == 1) try { eng.releaseAll() } catch (_: Throwable) {}

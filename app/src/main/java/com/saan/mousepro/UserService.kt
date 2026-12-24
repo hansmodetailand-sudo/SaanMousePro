@@ -24,7 +24,7 @@ class UserService : IUserService.Stub() {
     private val ct = HandlerThread("saan-cam", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val ch = Handler(ct.looper)
     private val core = CamCore(
-        { a, id, x, y -> touchI(a, id, x, y) },
+        { a, id, x, y -> try { touchI(a, id, x, y) } catch (_: Throwable) {} },
         { SystemClock.uptimeMillis() }, { System.nanoTime() },
         { ms, f -> ch.postDelayed({ try { f() } catch (_: Throwable) {} }, ms) })
     @Volatile private var rot = 0
@@ -172,7 +172,8 @@ class UserService : IUserService.Stub() {
     }
 
     @Synchronized
-    private fun touchI(action: Int, id: Int, x: Float, y: Float) {
+    private fun touchI(action: Int, id0: Int, x: Float, y: Float) {
+        val id = id0.coerceIn(0, 31)
         when (action) {
             0 -> {
                 if (pts.containsKey(id)) { pts[id]!![0] = x * w; pts[id]!![1] = y * h; send(MotionEvent.ACTION_MOVE); return }
