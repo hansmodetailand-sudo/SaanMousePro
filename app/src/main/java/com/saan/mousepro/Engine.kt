@@ -178,7 +178,8 @@ class Engine(ctx: Context, val p: Profile) {
         if (on == cursorMode) return
         cursorMode = on
         if (on) {
-            // kursor mulai dari posisi terakhir (tidak otomatis ke tengah)
+            // kursor Saan (Alt / tahan refresh) muncul di tengah layar
+            px = .5f; py = .5f
             camOn(false)
         } else if (curId >= 0) {
             t(2, curId, 0f, 0f); used.remove(curId); curId = -1

@@ -50,6 +50,7 @@ class OverlayService : Service(), Host {
     private lateinit var cross: CrosshairView
     private lateinit var cursor: CursorView
     private lateinit var uiCursor: CursorView
+    private var rawNoted = false
     private var vx = 0f; private var vy = 0f
     private var vDown = false; private var vDownTime = 0L; private var vLast = 0
     private lateinit var fpsV: FpsView
@@ -531,7 +532,11 @@ class OverlayService : Service(), Host {
         mode = m
         // lepas semua sentuhan & tangkapan mouse SEBELUM jendela berubah, supaya game tidak menggantung
         eng.live = (m == 1)
-        if (m == 1) ui.postDelayed({ if (mode == 1) eng.enterCamera() }, 400)
+        if (m == 1) {
+            ui.postDelayed({ if (mode == 1) eng.enterCamera() }, 400)
+            ui.postDelayed({ if (mode == 1 && !rawNoted) { rawNoted = true
+                toast(if (eng.rawOn) "Kamera: mouse mentah AKTIF" else "Kamera: jalur cadangan (${eng.rawMsg.ifEmpty { "Shizuku belum siap" }})") } }, 900)
+        }
         if (m == 0) try { root.releasePointerCapture() } catch (_: Throwable) {}
         if (m != 1 && old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
         if (m == 2) {

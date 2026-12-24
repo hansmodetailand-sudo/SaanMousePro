@@ -84,7 +84,7 @@ class CamCore(
         val boost = 1f + (accel / 10f) * min(hypot(dx, dy) / 20f, 2f)
         if (glideK * 36f < 2f) { steer(dx * boost, dy * boost); return }
         ax += dx * boost; ay += dy * boost
-        if (!gliding) { gliding = true; glideAt = nanos(); later(2) { tick() } }
+        if (!gliding) { gliding = true; glideAt = nanos(); later(4) { tick() } }
     }
 
     // ================= penghalus =================
@@ -111,7 +111,7 @@ class CamCore(
             gliding = false
         }
         if (oX != 0f || oY != 0f) steer(oX, oY)
-        if (gliding) later(2) { tick() }
+        if (gliding) later(4) { tick() }
     }
 
     private fun steer(dx: Float, dy: Float) {
