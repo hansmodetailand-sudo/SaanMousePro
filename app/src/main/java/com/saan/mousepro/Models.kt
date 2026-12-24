@@ -40,7 +40,7 @@ data class Profile(
     var sound: Boolean = true, var soundVol: Float = 0.8f, var showOverlay: Boolean = false,
     // mouse
     var mouseSpeed: Float = 1f, var hz: Int = 500, var accel: Float = 0f,
-    var antiFreeze: Boolean = true, var relMs: Int = 0,
+    var antiFreeze: Boolean = true, var relMs: Int = 0, var glideK: Float = 0.6f, var camArea: Float = 1f,
     var pointerSize: Float = 1f, var pointerStyle: Int = 0, var pointerColor: Int = 4, var pointerVer: Int = 0,
     // bidik
     var crossOn: Boolean = false, var crossStyle: Int = 0, var crossSize: Float = 28f,
