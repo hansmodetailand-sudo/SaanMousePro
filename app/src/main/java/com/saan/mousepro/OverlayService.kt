@@ -359,7 +359,7 @@ class OverlayService : Service(), Host {
         instance = null
         wd?.interrupt()
         ui.removeCallbacksAndMessages(null)
-        try { eng.releaseAll() } catch (_: Throwable) {}
+        try { eng.shutdown() } catch (_: Throwable) {}
         Svc.onChange = null
         try { wm.removeView(root) } catch (_: Exception) {}
         try { wm.removeView(ball) } catch (_: Exception) {}
@@ -536,7 +536,7 @@ class OverlayService : Service(), Host {
         if (m != 1 && old == 1) try { eng.releaseAll() } catch (_: Throwable) {}
         if (m == 2) {
             // kursor Saan tetap dipakai di menu (mulai dari posisi bola S)
-            vx = eng.sw / 2f; vy = eng.sh / 2f
+            vx = eng.curX * eng.sw; vy = eng.curY * eng.sh
             vDown = false; vLast = 0
             uiCursor.set(vx / eng.sw, vy / eng.sh, true)
             uiCursor.visibility = View.VISIBLE

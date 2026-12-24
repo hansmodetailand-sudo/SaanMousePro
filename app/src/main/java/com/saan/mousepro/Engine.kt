@@ -20,9 +20,13 @@ class Engine(ctx: Context, val p: Profile) {
     /** Dipanggil saat klik kiri di mode kursor; true = klik sudah ditangani (tidak disuntik ke game). */
     var clickGuard: ((Float, Float) -> Boolean)? = null
 
-    var cursorMode = false; private set
+    @Volatile var cursorMode = false; private set
 
-    private val h = Handler(Looper.getMainLooper())
+    // seluruh mesin (gerak kamera, sentuhan) jalan di thread sendiri supaya tidak ikut tersendat oleh UI / perekam layar
+    private val ht = android.os.HandlerThread("saan-engine", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
+    private val h = Handler(ht.looper)
+    private val ui = Handler(Looper.getMainLooper())
+    @Volatile var curX = .5f; @Volatile var curY = .5f
     private val held = HashSet<Int>()
     private val pid = IdentityHashMap<KeyMap, Int>()
     private val reps = IdentityHashMap<KeyMap, Runnable>()
@@ -40,8 +44,9 @@ class Engine(ctx: Context, val p: Profile) {
     /** Kalau mouse diam, angkat 'jari' kamera supaya tidak ada sentuhan menggantung. */
     private val idleR = Runnable {
         // saat mouse diam: kalau titik kamera sudah jauh dari tengah, geser balik ke tengah (jari diangkat & disentuh lagi)
-        if (camOn && !cursorMode && !repress && (abs(cx - p.camX) > effH() * .3f || abs(cy - p.camY) > effV() * .3f)) {
-            t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY; t(0, 1, cx, cy); pressAt = SystemClock.uptimeMillis()
+        if (camOn && !cursorMode && !repress && M_LEFT !in held && (abs(cx - p.camX) > effH() * .3f || abs(cy - p.camY) > effV() * .3f)) {
+            t(2, 1, 0f, 0f); cx = p.camX; cy = p.camY
+            if (p.antiFreeze) { repress = true; h.postDelayed(pressR, 10) } else { t(0, 1, cx, cy); pressAt = SystemClock.uptimeMillis() }
         }
     }
 
@@ -50,7 +55,8 @@ class Engine(ctx: Context, val p: Profile) {
     }
     private fun alloc(): Int { var i = 2; while (i in used) i++; used.add(i); return i }
 
-    fun key(k: Int, d: Boolean) {
+    fun key(k: Int, d: Boolean) { h.post { keyI(k, d) } }
+    private fun keyI(k: Int, d: Boolean) {
         if (d) { if (!held.add(k)) return } else if (!held.remove(k)) return
         listener?.invoke(k, d)
         if (d && p.sound && k < 1000) { sound.vol = p.soundVol; sound.type = p.soundType; sound.play() }
@@ -107,8 +113,9 @@ class Engine(ctx: Context, val p: Profile) {
     }
 
     /** Dipanggil untuk setiap event mouse (delta piksel). */
-    fun mouseMove(dx: Float, dy: Float) {
-        moveListener?.invoke(dx, dy)
+    fun mouseMove(dx: Float, dy: Float) { h.post { mouseMoveI(dx, dy) } }
+    private fun mouseMoveI(dx: Float, dy: Float) {
+        moveListener?.let { l -> ui.post { l(dx, dy) } }
         ax += dx; ay += dy
         val iv = maxOf(4L, 1000L / p.hz.coerceIn(60, 2000))
         val now = SystemClock.uptimeMillis()
@@ -131,7 +138,8 @@ class Engine(ctx: Context, val p: Profile) {
     @Volatile var live = false
 
     /** Letakkan 'jari' kamera di titik tengah sebelum mouse digerakkan, supaya gerakan pertama langsung terasa mulus. */
-    fun enterCamera() {
+    fun enterCamera() { h.post { enterCameraI() } }
+    private fun enterCameraI() {
         if (!live || cursorMode || camOn) return
         cx = p.camX; cy = p.camY; t(0, 1, cx, cy); camOn = true; pressAt = SystemClock.uptimeMillis()
     }
@@ -141,7 +149,8 @@ class Engine(ctx: Context, val p: Profile) {
     private fun effV() = p.camV(sw.toFloat() / sh)
 
     /** Tombol refresh ditahan: angkat 'jari' kamera. */
-    fun pauseCamera() {
+    fun pauseCamera() { h.post { pauseCameraI() } }
+    private fun pauseCameraI() {
         h.removeCallbacks(flushR); h.removeCallbacks(idleR); h.removeCallbacks(pressR); repress = false
         pending = false; ax = 0f; ay = 0f
         if (camOn) { t(2, 1, 0f, 0f); camOn = false }
@@ -211,47 +220,63 @@ class Engine(ctx: Context, val p: Profile) {
     }
 
     // ---- mode kursor (untuk menu game) ----
-    fun toggleCursor() = setCursorMode(!cursorMode)
+    fun toggleCursor() { h.post { setCursorModeI(!cursorMode) } }
 
-    fun setCursorMode(on: Boolean) {
+    fun setCursorMode(on: Boolean) { h.post { setCursorModeI(on) } }
+    private fun setCursorModeI(on: Boolean) {
         if (on == cursorMode) return
         cursorMode = on
         if (on) {
-            px = .5f; py = .5f
+            // kursor mulai dari posisi terakhir (tidak otomatis ke tengah)
             h.removeCallbacks(pressR); repress = false
             if (camOn) { t(2, 1, 0f, 0f); camOn = false }
         } else if (curId >= 0) {
             t(2, curId, 0f, 0f); used.remove(curId); curId = -1
         }
-        cursorListener?.invoke(px, py, on)
-        if (!on) enterCamera()
+        curX = px; curY = py
+        cursorListener?.let { l -> val a = px; val b = py; ui.post { l(a, b, on) } }
+        if (!on) enterCameraI()
     }
 
     private fun moveCursor(dx: Float, dy: Float) {
         // jauhkan dari tepi layar supaya tidak memicu gestur sistem (home/back/recent)
         px = (px + dx * p.mouseSpeed / sw).coerceIn(0f, 1f)
         py = (py + dy * p.mouseSpeed / sh).coerceIn(0f, 1f)
-        cursorListener?.invoke(px, py, true)
+        curX = px; curY = py
+        cursorListener?.let { l -> val a = px; val b = py; ui.post { l(a, b, true) } }
         if (curId >= 0) t(1, curId, px, py)
     }
 
+    /** Tanya UI (thread utama) apakah klik ini mengenai bola S; ditunggu maksimal 80 ms. */
+    private fun guard(x: Float, y: Float): Boolean {
+        val g = clickGuard ?: return false
+        val r = java.util.concurrent.atomic.AtomicBoolean(false)
+        val l = java.util.concurrent.CountDownLatch(1)
+        ui.post { try { r.set(g(x, y)) } catch (_: Throwable) {} ; l.countDown() }
+        try { l.await(80, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Throwable) {}
+        return r.get()
+    }
+
     private fun cursorClick(d: Boolean) {
-        if (d) { if (curId < 0) { if (clickGuard?.invoke(px, py) == true) return; curId = alloc(); t(0, curId, px, py) } }
+        if (d) { if (curId < 0) { if (guard(px, py)) return; curId = alloc(); t(0, curId, px, py) } }
         else if (curId >= 0) { t(2, curId, 0f, 0f); used.remove(curId); curId = -1 }
     }
 
     /** Refresh mouse: angkat 'jari' kamera & reset gerak, supaya mouse kembali seperti semula. */
-    fun refreshMouse() {
+    fun refreshMouse() { h.post { refreshMouseI() } }
+    private fun refreshMouseI() {
         h.removeCallbacks(flushR)
         pending = false; ax = 0f; ay = 0f
-        if (cursorMode) setCursorMode(false)
+        if (cursorMode) setCursorModeI(false)
         // angkat lalu langsung sentuh lagi di titik tengah kamera = refresh instan
         if (camOn) t(2, 1, 0f, 0f)
         camOn = false
-        enterCamera()
+        enterCameraI()
     }
 
-    fun releaseAll() {
+    fun releaseAll() { h.post { releaseAllI() } }
+    fun shutdown() { h.post { releaseAllI(); ht.quitSafely() } }
+    private fun releaseAllI() {
         h.removeCallbacksAndMessages(null)
         reps.clear(); pending = false; ax = 0f; ay = 0f
         for (i in 0..12) t(2, i, 0f, 0f)
@@ -259,6 +284,6 @@ class Engine(ctx: Context, val p: Profile) {
         curId = -1
         held.clear(); pid.clear(); used.clear()
         analogOn = false; camOn = false
-        if (cursorMode) { cursorMode = false; cursorListener?.invoke(px, py, false) }
+        if (cursorMode) { cursorMode = false; cursorListener?.let { l -> val a = px; val b = py; ui.post { l(a, b, false) } } }
     }
 }
