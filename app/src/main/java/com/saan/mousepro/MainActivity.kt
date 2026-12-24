@@ -423,21 +423,35 @@ class MainActivity : Activity() {
         shBox.addView(b1)
         left.addView(shBox)
 
-        // Wireless debugging
-        val (wBox, wTv) = dotRow("WIRELESS DEBUGGING"); wifiTv = wTv
-        wBox.addView(txt(this, "Shizuku di Android 11+ bisa dijalankan lewat Wireless debugging tanpa komputer:\n" +
-            "1. Aktifkan Wireless debugging di Opsi pengembang.\n2. Buka Shizuku → Mulai lewat Wireless debugging → ikuti langkahnya.\n" +
-            "3. Kembali ke sini, tekan Izinkan Shizuku.", 11f, T.SUB).apply { setPadding(0, 0, 0, dp(8)) })
-        val b2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        b2.addView(actionButton(this, "Opsi pengembang", accent, true) {
+        // Wireless debugging (tampilan seperti halaman Aktivasi Shizuku)
+        val wBox = card()
+        wifiTv = null
+        wBox.addView(txt(this, "Mulai via Wireless Debugging", 19f, T.TEXT, true).apply { setPadding(0, dp(2), 0, dp(12)) })
+        wBox.addView(txt(this, "Pada Android 11 atau lebih baru, Anda dapat mengaktifkan Wireless debugging dan memulai langsung dari perangkat Anda, tanpa terhubung komputer.",
+            14f, T.SUB).apply { setLineSpacing(0f, 1.15f); setPadding(0, 0, 0, dp(14)) })
+        wBox.addView(txt(this, "Silakan lihat panduan langkah demi langkah terlebih dahulu.",
+            14f, T.SUB).apply { setPadding(0, 0, 0, dp(16)) })
+        fun pill(label: String, onClick: () -> Unit) {
+            wBox.addView(TextView(this).apply {
+                text = label; textSize = 15f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(0xFF000000.toInt()); setPadding(dp(26), 0, dp(26), 0)
+                background = rounded(accent, dpf(30f), accent, 0)
+                setOnClickListener { onClick() }; pressFx()
+            }, LinearLayout.LayoutParams(-2, dp(48)).apply { bottomMargin = dp(10) })
+        }
+        pill("↗  Instruksi") {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/guide/setup/#start-via-wireless-debugging")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Throwable) { toast("Tidak bisa membuka link") }
+        }
+        pill("⛓  Pairing") {
+            toast("Aktifkan Wireless debugging → Pasangkan perangkat dengan kode pairing")
             try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
             catch (e: Throwable) { toast("Tidak bisa membuka Opsi pengembang") }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        b2.addView(actionButton(this, "Buka Shizuku", accent, false) {
+        }
+        pill("▶  Start") {
             val i = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
             if (i != null) startActivity(i) else toast("Aplikasi Shizuku belum terpasang")
-        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(10) })
-        wBox.addView(b2)
+        }
         left.addView(wBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
 
         // Root
@@ -541,9 +555,7 @@ class MainActivity : Activity() {
         a.addView(link("TikTok", "tiktok.com/@saaaan__01", "https://www.tiktok.com/@saaaan__01"))
 
         val b = card()
-        b.addView(txt(this, "SUARA & TAMPILAN", 11f, accent, true).apply { letterSpacing = .14f })
-        b.addView(toggleRow(this, accent, "Suara keyboard", null, p.sound) { p.sound = it; save() })
-        b.addView(sliderRow(this, accent, "Volume suara", 0f, 1f, p.soundVol, { "%.2f".format(it) }, { p.soundVol = it }, ::save))
+        b.addView(txt(this, "DI DALAM GAME", 11f, accent, true).apply { letterSpacing = .14f })
         b.addView(txt(this, "Overlay keyboard, sensitivitas, FPS, dan lainnya diatur langsung di dalam game: ketuk bola S.",
             12f, T.SUB).apply { setPadding(0, dp(10), 0, 0) })
         b.addView(txt(this, "Tips: bawaan tombol ` (di bawah Esc) = buka/tutup menu Saan, Alt kiri = mode kursor. Semua tombol ini bisa diganti di Keymap → CAM.",

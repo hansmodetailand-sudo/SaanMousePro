@@ -48,7 +48,8 @@ class Engine(ctx: Context, val p: Profile) {
         listener?.invoke(k, d)
         if (k == p.kSensi && p.kSensi >= 0) { if (rawOn) try { Svc.service?.camSens(if (d) p.sensAlt else 1f) } catch (_: Throwable) {} }
         if (d && p.sound && k < 1000) { sound.vol = p.soundVol; sound.type = p.soundType; sound.play() }
-        if (cursorMode && k == M_LEFT) { cursorClick(d); return }
+        if (cursorMode && k == M_LEFT) { if (!d && !rawOn) core.fire(false); cursorClick(d); return }
+        if (k == M_LEFT && live && fireMap() != null) { if (!rawOn) { applyCfg(); core.fire(d) }; return }
         if (k == 51 || k == 29 || k == 47 || k == 32) { analog(); return }
         for (m in p.keys) if (m.key == k) when (m.type) {
             "HOLD" -> if (d) { val i = alloc(); pid[m] = i; t(0, i, m.x, m.y) }
@@ -74,12 +75,31 @@ class Engine(ctx: Context, val p: Profile) {
 
     private fun stopRepeat(m: KeyMap) { reps.remove(m)?.let { h.removeCallbacks(it) } }
 
+    private var analogReady = false
+    private var analogGen = 0
     private fun analog() {
         val dx = (if (32 in held) 1 else 0) - (if (29 in held) 1 else 0)
         val dy = (if (47 in held) 1 else 0) - (if (51 in held) 1 else 0)
-        if (dx == 0 && dy == 0) { if (analogOn) { t(2, 0, 0f, 0f); analogOn = false }; return }
+        if (dx == 0 && dy == 0) {
+            analogGen++
+            if (analogOn) { t(2, 0, 0f, 0f); analogOn = false; analogReady = false }
+            return
+        }
+        if (!analogOn) {
+            // sentuh di titik tengah dulu & beri waktu game membaca titik awal, baru geser (kalau langsung geser, arah jadi miring)
+            t(0, 0, p.analogX, p.analogY); analogOn = true; analogReady = false
+            val g = ++analogGen
+            h.postDelayed({ if (g == analogGen && analogOn) { analogReady = true; analogMove() } }, 45)
+            return
+        }
+        if (analogReady) analogMove()
+    }
+
+    private fun analogMove() {
+        val dx = (if (32 in held) 1 else 0) - (if (29 in held) 1 else 0)
+        val dy = (if (47 in held) 1 else 0) - (if (51 in held) 1 else 0)
+        if (dx == 0 && dy == 0) return
         val l = hypot(dx.toFloat(), dy.toFloat())
-        if (!analogOn) { t(0, 0, p.analogX, p.analogY); analogOn = true }
         t(1, 0, p.analogX + dx / l * p.analogR, p.analogY + dy / l * p.analogR * sw / sh)
     }
 
@@ -115,12 +135,20 @@ class Engine(ctx: Context, val p: Profile) {
     @Volatile var rawMsg = ""; private set
     private var rawTried = 0L
 
-    private fun cfg(): FloatArray = floatArrayOf(p.camX, p.camY, p.camArea, if (p.antiFreeze) 1f else 0f, p.relMs.toFloat(), p.glideK,
-        p.sensX, p.sensY, p.mouseSpeed, p.accel, if (p.invertY) 1f else 0f, sw.toFloat(), sh.toFloat(), p.adsMul, p.mouseRot.toFloat())
+    /** Tombol tembak = pemetaan klik kiri bertipe HOLD. */
+    private fun fireMap(): KeyMap? = p.keys.firstOrNull { it.key == M_LEFT && it.type == "HOLD" }
+
+    private fun cfg(): FloatArray {
+        val f = fireMap()
+        return floatArrayOf(p.camX, p.camY, 1f, 1f, 0f, 0f,
+            p.sensX, p.sensY, p.mouseSpeed, p.accel, if (p.invertY) 1f else 0f, sw.toFloat(), sh.toFloat(), p.adsMul, p.mouseRot.toFloat(),
+            f?.x ?: -1f, f?.y ?: -1f)
+    }
 
     private fun applyCfg() {
-        core.camX = p.camX; core.camY = p.camY; core.area = p.camArea; core.overlap = p.antiFreeze; core.relMs = p.relMs
-        core.glideK = p.glideK; core.sensX = p.sensX; core.sensY = p.sensY; core.speed = p.mouseSpeed; core.accel = p.accel
+        core.camX = p.camX; core.camY = p.camY; core.area = 1f; core.overlap = true; core.relMs = 0
+        val f = fireMap(); core.fireX = f?.x ?: -1f; core.fireY = f?.y ?: -1f
+        core.sensX = p.sensX; core.sensY = p.sensY; core.speed = p.mouseSpeed; core.accel = p.accel
         core.invertY = p.invertY; core.sw = sw; core.sh = sh
         core.ads = (if (M_RIGHT in held) p.adsMul else 1f) * (if (p.kSensi >= 0 && p.kSensi in held) p.sensAlt else 1f)
         core.leftHeld = M_LEFT in held
@@ -231,7 +259,7 @@ class Engine(ctx: Context, val p: Profile) {
         if (curId > 12) t(2, curId, 0f, 0f)
         curId = -1
         held.clear(); pid.clear(); used.clear()
-        analogOn = false
+        analogOn = false; analogReady = false; analogGen++
         if (cursorMode) { cursorMode = false; cursorListener?.let { l -> val a = px; val b = py; ui.post { l(a, b, false) } } }
     }
 }

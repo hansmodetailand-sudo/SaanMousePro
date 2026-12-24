@@ -315,13 +315,9 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                 keyBtn("Tombol mode kamera", p.kCursor, 5)
                 popup.addView(txt(context, "Tombol ini keluar/masuk mode kamera (mouse bebas ↔ kamera).", 11f, T.SUB)
                     .apply { setPadding(0, dp(4), 0, dp(6)) })
-                popup.addView(txt(context, "Atur sensitivitas X / Y dengan tombol panah ▲ ▼ di samping CAM.", 11f, T.SUB)
-                    .apply { setPadding(0, 0, 0, dp(4)) })
+                popup.addView(slider("Sensitivitas X", .1f, 5f, p.sensX, { "%.2f".format(it) }) { p.sensX = Math.round(it * 100) / 100f })
+                popup.addView(slider("Sensitivitas Y", .1f, 5f, p.sensY, { "%.2f".format(it) }) { p.sensY = Math.round(it * 100) / 100f })
                 popup.addView(slider("Akselerasi", 0f, 10f, p.accel, { "%.1f".format(it) }) { p.accel = it })
-                popup.addView(slider("Luas area kamera (tidak terlihat)", .2f, 1f, p.camArea, { "%.2f".format(it) }) { p.camArea = it })
-                popup.addView(slider("Kehalusan gerak (0 = mati)", 0f, 2f, p.glideK, { "%.1f".format(it) }) { p.glideK = it })
-                popup.addView(toggleRow(context, a, "Sentuhan bergantian (anti-freeze Free Fire)", "Jari baru disentuh dulu, baru jari lama diangkat", p.antiFreeze) { p.antiFreeze = it; h.save() })
-                popup.addView(slider("Lepas-ulang berkala (ms, 0 = mati)", 0f, 2000f, p.relMs.toFloat(), { "${it.toInt()}" }) { p.relMs = (it / 50f).toInt() * 50 })
             }
         }
         animatePanel()
@@ -594,7 +590,7 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
             })
         }
 
-        /** Sensitivitas kamera: kecil & jelas. X di kiri bola CAM, Y di kanan. Tiap ketukan 0,1. */
+        /** Sensitivitas kamera: kecil & jelas. X di kiri bola CAM, Y di kanan. Tiap ketukan 0,01. */
         private fun drawCamWidget(c: Canvas) {
             val q = pos("CAM")
             val nodeX = q.x * width; val nodeY = q.y * height
@@ -623,10 +619,10 @@ class EditorLayer(ctx: Context, private val h: Host, private val onDone: () -> U
                     paint.strokeWidth = 5f * d; paint.color = 0xFF000000.toInt(); c.drawPath(pa, paint)
                     paint.strokeWidth = 2.4f * d; paint.color = Color.WHITE; c.drawPath(pa, paint)
                     paint.strokeCap = Paint.Cap.BUTT
-                    val delta = if (isUp) .1f else -.1f
+                    val delta = if (isUp) .01f else -.01f
                     camBtns.add(RectF(rc.left, rc.top - 4 * d, rc.right, rc.bottom + 4 * d) to {
                         checkpoint()
-                        val nv = { x: Float -> (Math.round((x + delta) * 10) / 10f).coerceIn(.1f, 5f) }
+                        val nv = { x: Float -> (Math.round((x + delta) * 100) / 100f).coerceIn(.01f, 5f) }
                         if (i == 0) p.sensX = nv(p.sensX) else p.sensY = nv(p.sensY)
                         h.save(); invalidate()
                     })

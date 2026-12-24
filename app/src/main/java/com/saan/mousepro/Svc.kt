@@ -27,7 +27,7 @@ object Svc {
     fun bind(ctx: Context) {
         if (service != null || !ready()) return
         val a = Shizuku.UserServiceArgs(ComponentName(ctx.packageName, UserService::class.java.name))
-            .daemon(false).processNameSuffix("saan").version(3)
+            .daemon(false).processNameSuffix("saan").version(4)
         Shizuku.bindUserService(a, conn)
     }
 

@@ -76,6 +76,7 @@ class UserService : IUserService.Stub() {
         core.speed = c[8]; core.accel = c[9]; core.invertY = c[10] > .5f
         core.sw = c[11].toInt().coerceAtLeast(1); core.sh = c[12].toInt().coerceAtLeast(1)
         adsMul = c[13]; rot = c[14].toInt(); applyAds()
+        if (c.size >= 17) { core.fireX = c[15]; core.fireY = c[16] }
     }
 
     private fun applyAds() { core.ads = keyMul * (if (rightHeld) adsMul else 1f) }
@@ -135,7 +136,7 @@ class UserService : IUserService.Stub() {
                             when (tp) {
                                 2 -> { if (cd == 0) dx += v else if (cd == 1) dy += v }
                                 1 -> when (cd) {
-                                    272 -> core.leftHeld = v != 0
+                                    272 -> { val dn = v != 0; ch.post { try { core.fire(dn) } catch (_: Throwable) {} } }
                                     273 -> { rightHeld = v != 0; applyAds() }
                                 }
                                 0 -> if (cd == 0 && (dx != 0 || dy != 0)) {

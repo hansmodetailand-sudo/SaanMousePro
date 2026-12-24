@@ -1,7 +1,6 @@
 package com.saan.mousepro
 
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -34,16 +33,19 @@ class CamCore(
     @Volatile var sw = 2400; @Volatile var sh = 1080
     @Volatile var ads = 1f
     @Volatile var leftHeld = false
+    /** posisi tombol tembak (normalisasi); < 0 = tidak ada, klik kiri tidak memindahkan jari */
+    @Volatile var fireX = -1f; @Volatile var fireY = -1f
 
     var active = false; private set
 
     private val ALT = 90
     private val gap = 8L
 
-    // ---- penghalus gerak
-    private var ax = 0f; private var ay = 0f; private var bx = 0f; private var by = 0f
+    // ---- gerak mouse dikumpulkan lalu dikirim paling sering tiap 4 ms
+    private var ax = 0f; private var ay = 0f
     private var gliding = false; private var glideAt = 0L
     private var lastAimMs = 0L; private var idleToken = 0
+    private var firing = false
 
     // ---- jari
     private var on = false; private var waiting = false; private var moved = false
@@ -52,8 +54,8 @@ class CamCore(
     private var readyAt = 0L; private var downAt = 0L; private var gen = 0
     private var id = 1
 
-    private val hx get() = camX.coerceIn(.08f, .92f)
-    private val hy get() = camY.coerceIn(.16f, .84f)
+    private val hx get() = if (firing) fireX.coerceIn(.06f, .94f) else camX.coerceIn(.08f, .92f)
+    private val hy get() = if (firing) fireY.coerceIn(.12f, .88f) else camY.coerceIn(.16f, .84f)
     private val ar get() = area.coerceIn(.2f, 1f)
     private val bl get() = hx - (hx - .04f) * ar
     private val br get() = hx + (.96f - hx) * ar
@@ -64,16 +66,29 @@ class CamCore(
     fun setActive(a: Boolean) {
         if (a == active) return
         active = a
-        if (a) press() else { stopGlide(); lift() }
+        if (a) { firing = leftHeld && fireX >= 0f; press() } else { stopGlide(); lift(); firing = false }
     }
 
     /** Angkat lalu sentuh lagi di titik CAM (refresh instan). */
     fun refresh() {
         stopGlide(); lift()
+        firing = leftHeld && fireX >= 0f
         if (active) press()
     }
 
-    fun releaseAll() { stopGlide(); lift(); out(2, ALT, 0f, 0f); active = false }
+    /** Klik kiri: kalau ada tombol tembak, jari kamera pindah ke tombol tembak dan ikut digeser mouse. */
+    fun fire(d: Boolean) {
+        leftHeld = d
+        if (!active || fireX < 0f || d == firing) return
+        stopGlide()
+        val old = id; val was = on
+        id = if (old == 1) ALT else 1
+        firing = d
+        press()                         // jari baru dulu, baru jari lama diangkat: tidak ada celah
+        if (was) out(2, old, 0f, 0f)
+    }
+
+    fun releaseAll() { stopGlide(); lift(); out(2, ALT, 0f, 0f); active = false; firing = false }
 
     /** Delta mouse mentah (satuan hitungan/piksel) sudah dirotasi sesuai arah layar. */
     fun feed(dx: Float, dy: Float) {
@@ -82,37 +97,19 @@ class CamCore(
         val tk = ++idleToken
         later(90) { if (tk == idleToken) idle() }
         val boost = 1f + (accel / 10f) * min(hypot(dx, dy) / 20f, 2f)
-        if (glideK * 36f < 2f) { steer(dx * boost, dy * boost); return }
         ax += dx * boost; ay += dy * boost
-        if (!gliding) { gliding = true; glideAt = nanos(); later(4) { tick() } }
+        if (nanos() - glideAt >= 4_000_000L) drain()
+        else if (!gliding) { gliding = true; later(4) { gliding = false; drain() } }
     }
 
-    // ================= penghalus =================
-    private fun stopGlide() { gliding = false; ax = 0f; ay = 0f; bx = 0f; by = 0f }
-
-    private fun tick() {
-        if (!gliding) return
-        if (!active) { stopGlide(); return }
-        val n = nanos()
-        val dt = ((n - glideAt) / 1_000_000f).coerceIn(.2f, 40f)
-        glideAt = n
-        val tau = max(glideK * 36f, 4f)
-        val half = max(tau / 2f, .5f)
-        val speedC = (abs(ax) + abs(ay)) / half
-        val tt = (exp((-speedC / 3f).toDouble()).toFloat() * .6f + .4f) * half
-        val k = 1f - exp((-dt / tt).toDouble()).toFloat()
-        val mx = ax * k; val my = ay * k
-        ax -= mx; ay -= my; bx += mx; by += my
-        var oX = bx * k; var oY = by * k
-        bx -= oX; by -= oY
-        if (abs(ax) + abs(ay) + abs(bx) + abs(by) < .2f) {
-            oX += ax + bx; oY += ay + by
-            ax = 0f; ay = 0f; bx = 0f; by = 0f
-            gliding = false
-        }
-        if (oX != 0f || oY != 0f) steer(oX, oY)
-        if (gliding) later(4) { tick() }
+    private fun drain() {
+        glideAt = nanos()
+        val x = ax; val y = ay
+        ax = 0f; ay = 0f
+        if ((x != 0f || y != 0f) && active) steer(x, y)
     }
+
+    private fun stopGlide() { gliding = false; ax = 0f; ay = 0f }
 
     private fun steer(dx: Float, dy: Float) {
         val k = speed * ads
@@ -184,8 +181,6 @@ class CamCore(
     /** Mouse diam: kembalikan jari ke titik CAM kalau bergeser atau terlalu lama menahan. */
     private fun idle() {
         if (!active || leftHeld || !on || !moved || waiting) return
-        val far = abs(sx - hx) > .02f || abs(sy - hy) > .02f
-        val stale = relMs > 0 && now() - downAt > relMs
-        if (far || stale) renew(0f, 0f)
+        if (abs(sx - hx) > .02f || abs(sy - hy) > .02f) renew(0f, 0f)
     }
 }
